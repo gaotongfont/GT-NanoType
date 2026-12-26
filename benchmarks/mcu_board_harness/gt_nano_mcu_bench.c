@@ -56,12 +56,26 @@ GT_BENCH_NOINLINE static void gt_bench_precommit_stack_pages(void)
     }
 }
 
+#if defined(__SANITIZE_ADDRESS__)
+#define GT_BENCH_UNDER_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define GT_BENCH_UNDER_ASAN 1
+#endif
+#endif
+
 GT_BENCH_NOINLINE static void gt_bench_stack_paint(uintptr_t sp_anchor,
                                                    uintptr_t stack_limit_low,
                                                    uint32_t requested_span,
                                                    uintptr_t *out_low,
                                                    uintptr_t *out_high)
 {
+#if defined(GT_BENCH_UNDER_ASAN)
+    (void)sp_anchor; (void)stack_limit_low; (void)requested_span;
+    *out_low  = 0u;
+    *out_high = 0u;
+    return;
+#else
     volatile uintptr_t local_floor = 0u;
     uintptr_t floor_addr = (uintptr_t)&local_floor;
     uint32_t span = (requested_span == 0u) ? GT_BENCH_DEFAULT_STACK_SPAN : requested_span;
@@ -96,6 +110,7 @@ GT_BENCH_NOINLINE static void gt_bench_stack_paint(uintptr_t sp_anchor,
 
     *out_low  = low;
     *out_high = high;
+#endif
 }
 
 GT_BENCH_NOINLINE static uint32_t gt_bench_stack_scan(uintptr_t sp_anchor,

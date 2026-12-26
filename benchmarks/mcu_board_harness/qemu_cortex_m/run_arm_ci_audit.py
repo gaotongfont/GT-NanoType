@@ -128,18 +128,20 @@ def measure_arch(arch_tag: str, cpu_flag: str) -> dict:
 
 def generate_cjk_cff_subset_header(header_out: Path) -> bool:
     candidates = [
+        Path(r"C:\Windows\Fonts\SourceHanSansCN-Regular.otf"),
+        Path(r"C:\Windows\Fonts\SourceHanSerifCN-Regular.otf"),
         Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
         Path("/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc"),
     ]
     src_font = next((p for p in candidates if p.is_file()), None)
     if not src_font:
-        print("WARN: No NotoSansCJK system font found; running QEMU with synthetic TTF only.")
+        print("WARN: No CJK CFF system font found; running QEMU with synthetic TTF only.")
         return False
 
     from fontTools.ttLib import TTFont
     from fontTools.subset import Subsetter, Options
 
-    tt = TTFont(str(src_font), fontNumber=0)
+    tt = TTFont(str(src_font), fontNumber=0 if src_font.suffix.lower() == ".ttc" else -1)
     opts = Options()
     opts.desubroutinize = False  # Keep authentic CFF Subrs/GlobalSubrs to stress Type 2 VM on ARM!
     subsetter = Subsetter(options=opts)
@@ -195,16 +197,32 @@ def run_qemu_cortex_m() -> dict:
     ])
     run_cmd(cmd)
 
-    qemu_out = run_cmd([
-        "qemu-system-arm",
-        "-M", "mps2-an385",
-        "-cpu", "cortex-m3",
-        "-nographic",
-        "-monitor", "none",
-        "-serial", "none",
-        "-semihosting-config", "enable=on,target=native",
-        "-kernel", str(elf_out),
-    ])
+    import shutil
+    qemu_bin = shutil.which("qemu-system-arm") or shutil.which("qemu-system-gnuarmeclipse")
+    if not qemu_bin:
+        raise RuntimeError("Neither qemu-system-arm nor qemu-system-gnuarmeclipse found in PATH")
+    is_xpack_qemu = "gnuarmeclipse" in Path(qemu_bin).name.lower()
+    if is_xpack_qemu:
+        qemu_cmd = [
+            qemu_bin,
+            "--board", "MPS2-AN385",
+            "--mcu", "cortex-m3",
+            "--nographic",
+            "--semihosting-config", "enable=on,target=native",
+            "--image", str(elf_out),
+        ]
+    else:
+        qemu_cmd = [
+            qemu_bin,
+            "-M", "mps2-an385",
+            "-cpu", "cortex-m3",
+            "-nographic",
+            "-monitor", "none",
+            "-serial", "none",
+            "-semihosting-config", "enable=on,target=native",
+            "-kernel", str(elf_out),
+        ]
+    qemu_out = run_cmd(qemu_cmd)
     print(qemu_out)
     m = re.search(r"<<<QEMU_ARM_JSON_BEGIN>>>\s*(\{.*?\})\s*<<<QEMU_ARM_JSON_END>>>", qemu_out, re.S)
     if not m:

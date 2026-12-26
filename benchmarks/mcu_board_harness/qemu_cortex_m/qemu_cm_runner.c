@@ -296,9 +296,9 @@ static int run_baremetal_verification(void)
         }
         h8.fnv_hash = 2166136261u;
         h8.nonzero_pixels = 0;
-        /* Render GID 3: 2x2 rotated affine composite glyph! */
-        if (face8.drv->render_glyph_scanlines(face8.ctx, 3u, 24u, GT_PIXEL_FMT_GRAY8,
-                                              &gm, hash_scanline_cb, &h8) != GT_FONT_OK ||
+        /* Render U+9F98 (GID 3): 2x2 rotated affine composite glyph! */
+        if (gt_font_render_glyph_stream(&face8, 0x9F98u, 24u, GT_PIXEL_FMT_GRAY8,
+                                        hash_scanline_cb, &h8, &gm) != GT_FONT_OK ||
             h8.nonzero_pixels == 0u) {
             sh_write0("[FAIL] Unaligned workspace composite TTF render failed\n");
             return 1;
@@ -322,8 +322,8 @@ static int run_baremetal_verification(void)
     h8.fnv_hash = 2166136261u;
     h8.nonzero_pixels = 0;
     sp_ref = stack_paint_below_sp(&paint_base);
-    if (face8.drv->render_glyph_scanlines(face8.ctx, 3u, 24u, GT_PIXEL_FMT_GRAY8,
-                                          &gm, hash_scanline_cb, &h8) != GT_FONT_OK) return 3;
+    if (gt_font_render_glyph_stream(&face8, 0x9F98u, 24u, GT_PIXEL_FMT_GRAY8,
+                                    hash_scanline_cb, &h8, &gm) != GT_FONT_OK) return 3;
     stack_render_ttf_composite = stack_measure_used(sp_ref, paint_base);
 
     cfg.work_buf      = s_work_4k;
@@ -332,8 +332,8 @@ static int run_baremetal_verification(void)
     gt_nano_get_diagnostics(ctx4, &d4);
     h4.fnv_hash = 2166136261u;
     h4.nonzero_pixels = 0;
-    if (face4.drv->render_glyph_scanlines(face4.ctx, 3u, 24u, GT_PIXEL_FMT_GRAY8,
-                                          &gm, hash_scanline_cb, &h4) != GT_FONT_OK) return 5;
+    if (gt_font_render_glyph_stream(&face4, 0x9F98u, 24u, GT_PIXEL_FMT_GRAY8,
+                                    hash_scanline_cb, &h4, &gm) != GT_FONT_OK) return 5;
     if (h4.fnv_hash != h8.fnv_hash) {
         sh_write0("[FAIL] 4KB != 8KB hash mismatch on ARM composite TTF\n");
         return 6;
@@ -368,15 +368,15 @@ static int run_baremetal_verification(void)
         h8.fnv_hash = 2166136261u;
         h8.nonzero_pixels = 0;
         for (k = 0; k < sizeof(test_cps) / sizeof(test_cps[0]); k++) {
-            uint32_t gid = face8.drv->map_codepoint(face8.ctx, test_cps[k]);
+            uint32_t gid = gt_font_map_codepoint(&face8, test_cps[k]);
             uint32_t used;
             if (gid == 0u) {
                 sh_write0("[FAIL] Missing CJK codepoint in CFF subset\n");
                 return 11;
             }
             sp_ref = stack_paint_below_sp(&paint_base);
-            if (face8.drv->render_glyph_scanlines(face8.ctx, gid, 24u, GT_PIXEL_FMT_GRAY8,
-                                                  &gm, hash_scanline_cb, &h8) != GT_FONT_OK) {
+            if (gt_font_render_glyph_stream(&face8, test_cps[k], 24u, GT_PIXEL_FMT_GRAY8,
+                                            hash_scanline_cb, &h8, &gm) != GT_FONT_OK) {
                 sh_write0("[FAIL] CJK OTF/CFF render failed on ARM\n");
                 return 12;
             }
@@ -396,9 +396,8 @@ static int run_baremetal_verification(void)
         h4.fnv_hash = 2166136261u;
         h4.nonzero_pixels = 0;
         for (k = 0; k < sizeof(test_cps) / sizeof(test_cps[0]); k++) {
-            uint32_t gid = face4.drv->map_codepoint(face4.ctx, test_cps[k]);
-            if (face4.drv->render_glyph_scanlines(face4.ctx, gid, 24u, GT_PIXEL_FMT_GRAY8,
-                                                  &gm, hash_scanline_cb, &h4) != GT_FONT_OK) return 17;
+            if (gt_font_render_glyph_stream(&face4, test_cps[k], 24u, GT_PIXEL_FMT_GRAY8,
+                                            hash_scanline_cb, &h4, &gm) != GT_FONT_OK) return 17;
         }
         cff_hash_4k = h4.fnv_hash;
         if (cff_hash_4k != cff_hash_8k || cff_ink_px == 0u) {
