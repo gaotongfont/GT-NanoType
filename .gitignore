@@ -1,0 +1,65 @@
+# =============================================================================
+# GT-NanoType .gitignore
+# Strictly excludes build binaries, object files, and third-party font binaries
+# =============================================================================
+
+# Build directories
+build/
+build-*/
+out/
+output/
+cmake-build-*/
+.pio/
+managed_components/
+
+# Compiled objects, executables, libraries & linker maps
+*.obj
+*.o
+*.d
+*.exe
+*.dll
+*.so
+*.dylib
+*.lib
+*.a
+*.exp
+*.ilk
+*.pdb
+*.idb
+*.elf
+*.bin
+*.hex
+*.map
+
+# Third-party / commercial / raw font binaries (NEVER commit raw fonts!)
+*.ttf
+*.TTF
+*.otf
+*.OTF
+*.ttc
+*.TTC
+*.otc
+*.OTC
+*.woff
+*.woff2
+
+# Local test reports & temporary outputs
+*.tmp
+*.log
+c_bench_report.json
+visual_parity_report.json
+obj_symbols_audit.txt
+
+# Python & IDE caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+
+# OS metadata
+.DS_Store
+Thumbs.db

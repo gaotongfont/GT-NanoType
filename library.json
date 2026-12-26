@@ -1,0 +1,60 @@
+{
+  "name": "GT-NanoType",
+  "version": "0.1.0",
+  "description": "Deterministic Zero-Malloc TTF & OTF/CFF (CID-keyed CJK) Vector Font Engine in 4KB-8KB Static RAM with LVGL v8/v9 Drop-in Adapter.",
+  "keywords": [
+    "font",
+    "truetype",
+    "opentype",
+    "ttf",
+    "otf",
+    "cff",
+    "cjk",
+    "lvgl",
+    "embedded",
+    "zero-malloc",
+    "rasterizer",
+    "genitop"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gaotongfont/GT-NanoType.git"
+  },
+  "authors": [
+    {
+      "name": "Genitop (高通字库)",
+      "maintainer": true
+    }
+  ],
+  "license": "Apache-2.0",
+  "frameworks": "*",
+  "platforms": "*",
+  "headers": [
+    "gt_font_hal.h",
+    "gt_nanotype.h",
+    "lv_gt_nanotype.h"
+  ],
+  "build": {
+    "srcDir": ".",
+    "includeDir": "include",
+    "flags": [
+      "-Iinclude",
+      "-Isrc",
+      "-Iadapters/lvgl"
+    ],
+    "srcFilter": [
+      "-<*>",
+      "+<src/*.c>",
+      "+<adapters/lvgl/*.c>"
+    ]
+  },
+  "examples": [
+    {
+      "name": "DualEngineSwitchPOC",
+      "base": "examples/dual_engine_switch_poc",
+      "files": [
+        "demo_dual_engine_switch.c"
+      ]
+    }
+  ]
+}
