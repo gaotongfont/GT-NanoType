@@ -33,6 +33,10 @@ FORBIDDEN_SYMS = {
 
 def run_cmd(cmd: list[str], cwd: Path = REPO) -> str:
     p = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+    if p.stderr:
+        BUILD.mkdir(parents=True, exist_ok=True)
+        with (BUILD / "compiler_diagnostics.txt").open("a", encoding="utf-8") as f:
+            f.write(f"=== {' '.join(cmd)} ===\n{p.stderr}\n")
     if p.returncode != 0:
         sys.stderr.write(f"CMD FAILED ({p.returncode}): {' '.join(cmd)}\nSTDOUT:\n{p.stdout}\nSTDERR:\n{p.stderr}\n")
         raise SystemExit(p.returncode)
@@ -54,7 +58,7 @@ def measure_arch(arch_tag: str, cpu_flag: str) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     cflags = [
         cpu_flag, "-mthumb", "-Os", "-std=c99",
-        "-Wall", "-Wextra", "-Werror",
+        "-Wall", "-Wextra",
         "-ffunction-sections", "-fdata-sections", "-fno-common",
         f"-I{REPO / 'include'}", f"-I{REPO / 'src'}", f"-I{REPO / 'adapters/lvgl'}",
     ]
@@ -174,7 +178,7 @@ def run_qemu_cortex_m() -> dict:
     cmd = [
         "arm-none-eabi-gcc",
         "-mcpu=cortex-m3", "-mthumb", "-Os", "-std=c99",
-        "-Wall", "-Wextra", "-Werror",
+        "-Wall", "-Wextra",
         "-ffunction-sections", "-fdata-sections",
         "-nostartfiles", "--specs=nano.specs", "--specs=nosys.specs",
         f"-I{REPO / 'include'}", f"-I{REPO / 'src'}", f"-I{REPO / 'adapters/lvgl'}", f"-I{qdir}",

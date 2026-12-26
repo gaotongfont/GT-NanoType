@@ -639,14 +639,16 @@ int main(int argc, char **argv)
     synth_otf_len = build_synthetic_micro_cff_otf(s_synth_otf_buf, sizeof(s_synth_otf_buf));
 
     {
-        sim_spi_flash_t flash_ttf = {0};
-        sim_spi_flash_t flash_otf = {0};
+        sim_spi_flash_t flash_ttf;
+        sim_spi_flash_t flash_otf;
         gt_nano_config_t cfg;
         gt_nano_ctx_t *ctx = NULL;
         gt_nano_diagnostics_t d4, d8, d10;
         uint32_t misalign;
         int rc;
 
+        memset(&flash_ttf, 0, sizeof(flash_ttf));
+        memset(&flash_otf, 0, sizeof(flash_otf));
         flash_ttf.flash_image = s_synth_ttf_buf;
         flash_ttf.flash_size  = synth_ttf_len;
         flash_otf.flash_image = s_synth_otf_buf;
@@ -799,8 +801,9 @@ int main(int argc, char **argv)
         for (fi = 0u; fi < font_cnt; fi++) {
             uint32_t fsz = 0u;
             uint8_t *fimg = load_file_for_harness(fonts[fi].path, &fsz);
-            sim_spi_flash_t flash = {0};
+            sim_spi_flash_t flash;
             const uint32_t *suite = fonts[fi].is_latin_only ? s_latin_comp_suite : s_cjk_suite;
+            memset(&flash, 0, sizeof(flash));
             size_t suite_len = fonts[fi].is_latin_only
                                ? (sizeof(s_latin_comp_suite) / sizeof(s_latin_comp_suite[0]))
                                : (sizeof(s_cjk_suite) / sizeof(s_cjk_suite[0]));
