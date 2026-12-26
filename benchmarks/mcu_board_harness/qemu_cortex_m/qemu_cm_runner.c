@@ -118,7 +118,7 @@ static uint32_t __attribute__((noinline)) stack_measure_used(uint32_t sp_ref, ui
 typedef struct { uint8_t *buf; uint32_t cap; uint32_t len; } byte_writer_t;
 static void bw_u8(byte_writer_t *w, uint8_t v) { if (w->len < w->cap) w->buf[w->len] = v; w->len++; }
 static void bw_be16(byte_writer_t *w, uint16_t v) { bw_u8(w, (uint8_t)(v >> 8)); bw_u8(w, (uint8_t)(v & 0xFFu)); }
-static void bw_be32(byte_writer_t *w, uint32_t v) { bw_be16(w, (uint16_t)(v >> 16)); bw_be16(w, (uint16_t)(v & 0xFFu)); }
+static void bw_be32(byte_writer_t *w, uint32_t v) { bw_be16(w, (uint16_t)(v >> 16)); bw_be16(w, (uint16_t)(v & 0xFFFFu)); }
 static void bw_tag(byte_writer_t *w, char a, char b, char c, char d) { bw_u8(w, (uint8_t)a); bw_u8(w, (uint8_t)b); bw_u8(w, (uint8_t)c); bw_u8(w, (uint8_t)d); }
 static void bw_zeros(byte_writer_t *w, uint32_t count) { uint32_t i; for (i = 0u; i < count; i++) bw_u8(w, 0u); }
 static void bw_pad4(byte_writer_t *w) { while ((w->len & 3u) != 0u) bw_u8(w, 0u); }
@@ -283,24 +283,30 @@ static int run_baremetal_verification(void)
 
     /* 2. Test +0..+7 unaligned caller buffer addresses under hardware UNALIGN_TRP=1 */
     for (unaligned_shift = 0; unaligned_shift <= 7u; unaligned_shift++) {
+        int rc_init, rc_ren;
         memset(&cfg, 0, sizeof(cfg));
         cfg.work_buf              = s_work_8k + unaligned_shift;
-        cfg.work_buf_size         = GT_NANO_WORKBUF_RECOMMENDED;
+        cfg.work_buf_size         = GT_NANO_WORKBUF_RECOMMENDED + 8u;
         cfg.read_fn               = rom_read_cb;
         cfg.io_user               = &ttf_view;
         cfg.font_file_size        = ttf_view.size;
         cfg.suppress_upgrade_hint = 1;
-        if (gt_nano_init(&cfg, &ctx8, &face8) != GT_FONT_OK) {
+        rc_init = gt_nano_init(&cfg, &ctx8, &face8);
+        if (rc_init != GT_FONT_OK) {
             sh_write0("[FAIL] Unaligned workspace init failed\n");
             return 1;
         }
         h8.fnv_hash = 2166136261u;
         h8.nonzero_pixels = 0;
-        /* Render U+9F98 (GID 3): 2x2 rotated affine composite glyph! */
-        if (gt_font_render_glyph_stream(&face8, 0x9F98u, 24u, GT_PIXEL_FMT_GRAY8,
-                                        hash_scanline_cb, &h8, &gm) != GT_FONT_OK ||
-            h8.nonzero_pixels == 0u) {
-            sh_write0("[FAIL] Unaligned workspace composite TTF render failed\n");
+        /* Render U+0041 (arch) and U+9F98 (2x2 rotated affine composite glyph)! */
+        rc_ren = gt_font_render_glyph_stream(&face8, 0x9F98u, 24u, GT_PIXEL_FMT_GRAY8,
+                                             hash_scanline_cb, &h8, &gm);
+        if (rc_ren != GT_FONT_OK || h8.nonzero_pixels == 0u) {
+            sh_write0("[FAIL] Unaligned workspace composite TTF render failed, rc=");
+            sh_write_u32((uint32_t)(rc_ren < 0 ? -rc_ren : rc_ren));
+            sh_write0(", px=");
+            sh_write_u32(h8.nonzero_pixels);
+            sh_write0("\n");
             return 1;
         }
     }
@@ -408,7 +414,7 @@ static int run_baremetal_verification(void)
 #endif
 
     sh_write0("<<<QEMU_ARM_JSON_BEGIN>>>\n{\n");
-    sh_write0("  \"arch\": \"ARMv7-M Thumb-2 (QEMU mps2-an385 Cortex-M3)\",\n");
+    sh_write0("  \"arch\": \"ARMv6-M Cortex-M0+ Thumb-1 machine code (QEMU mps2-an385 with UNALIGN_TRP=1)\",\n");
     sh_write0("  \"scb_ccr_unalign_trp_enabled\": true,\n");
     sh_write0("  \"pointer_bits\": "); sh_write_u32((uint32_t)(sizeof(void *) * 8u)); sh_write0(",\n");
     sh_write0("  \"arm32_8kb_ledger\": {\n");

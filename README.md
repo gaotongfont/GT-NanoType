@@ -2,7 +2,9 @@
 
 ### Deterministic Zero-Malloc TTF & OTF/CFF Vector Font Engine in an 8KB Static Buffer
 
+[![CI](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml/badge.svg)](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-2ea44f.svg)](./LICENSE)
+[![Code Flash](https://img.shields.io/badge/ARM_Code_Flash-12.7KB_(TTF)_%7C_18.0KB_(TTF%2BCFF)-success.svg)](#multi-ecosystem-build--integration)
 [![Zero-Malloc](https://img.shields.io/badge/Heap_Allocation-100%25_Zero--Malloc-critical.svg)](#why-gt-nanotype)
 [![8KB Static Pool](https://img.shields.io/badge/Static_Workspace-8KB_Golden_(4KB_Min)-007ec6.svg)](#exact-static-ram-partition-ledger-0-bytes-slack)
 [![TTF + OTF/CFF](https://img.shields.io/badge/Outlines-TTF_(glyf)_%2B_OTF_(CID_CFF)-8a2be2.svg)](#why-gt-nanotype)

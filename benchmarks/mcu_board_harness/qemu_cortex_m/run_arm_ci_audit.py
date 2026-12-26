@@ -32,7 +32,7 @@ FORBIDDEN_SYMS = {
 
 
 def run_cmd(cmd: list[str], cwd: Path = REPO) -> str:
-    p = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+    p = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.stderr:
         BUILD.mkdir(parents=True, exist_ok=True)
         with (BUILD / "compiler_diagnostics.txt").open("a", encoding="utf-8") as f:
@@ -40,7 +40,7 @@ def run_cmd(cmd: list[str], cwd: Path = REPO) -> str:
     if p.returncode != 0:
         sys.stderr.write(f"CMD FAILED ({p.returncode}): {' '.join(cmd)}\nSTDOUT:\n{p.stdout}\nSTDERR:\n{p.stderr}\n")
         raise SystemExit(p.returncode)
-    return p.stdout
+    return (p.stdout or "") + (p.stderr or "")
 
 
 def parse_berkeley_size(line: str) -> dict[str, int]:
@@ -58,21 +58,22 @@ def measure_arch(arch_tag: str, cpu_flag: str) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     cflags = [
         cpu_flag, "-mthumb", "-Os", "-std=c99",
-        "-Wall", "-Wextra",
+        "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-common",
-        f"-I{REPO / 'include'}", f"-I{REPO / 'src'}", f"-I{REPO / 'adapters/lvgl'}",
+        "-Iinclude", "-Isrc", "-Iadapters/lvgl",
     ]
     modules = {}
     objs = []
     undef_all = set()
 
     for short_name, rel_src in ENGINE_SRCS:
-        obj = out_dir / f"gt_{short_name}.o"
-        run_cmd(["arm-none-eabi-gcc", *cflags, "-c", str(REPO / rel_src), "-o", str(obj)])
+        rel_obj = f"build_arm_ci/{arch_tag}/gt_{short_name}.o"
+        obj = REPO / rel_obj
+        run_cmd(["arm-none-eabi-gcc", *cflags, "-c", rel_src, "-o", rel_obj])
         objs.append(obj)
 
         # Parse exact .text vs .rodata vs .data vs .bss via `size -A`
-        sa = run_cmd(["arm-none-eabi-size", "-A", str(obj)])
+        sa = run_cmd(["arm-none-eabi-size", "-A", rel_obj])
         text_b = rodata_b = data_b = bss_b = 0
         for ln in sa.splitlines():
             m = re.match(r"^(\.\S+)\s+(\d+)", ln.strip())
@@ -97,7 +98,7 @@ def measure_arch(arch_tag: str, cpu_flag: str) -> dict:
             "bss_bytes": bss_b,
         }
 
-        nm_out = run_cmd(["arm-none-eabi-nm", "-u", str(obj)])
+        nm_out = run_cmd(["arm-none-eabi-nm", "-u", rel_obj])
         for ln in nm_out.splitlines():
             toks = ln.strip().split()
             if toks:
@@ -172,28 +173,30 @@ def run_qemu_cortex_m() -> dict:
     hdr = qdir / "ci_cjk_cff_subset.h"
     has_cjk = generate_cjk_cff_subset_header(hdr)
 
-    ld_script = REPO / "benchmarks/mcu_board_harness/qemu_cortex_m/cortex_m_qemu.ld"
-    runner_c = REPO / "benchmarks/mcu_board_harness/qemu_cortex_m/qemu_cm_runner.c"
-    elf_out = qdir / "qemu_cm.elf"
-    map_out = qdir / "qemu_cm.map"
+    rel_qdir = "build_arm_ci/qemu_cm3"
+    rel_ld = "benchmarks/mcu_board_harness/qemu_cortex_m/cortex_m_qemu.ld"
+    rel_runner = "benchmarks/mcu_board_harness/qemu_cortex_m/qemu_cm_runner.c"
+    rel_elf = f"{rel_qdir}/qemu_cm.elf"
+    rel_map = f"{rel_qdir}/qemu_cm.map"
+    elf_out = REPO / rel_elf
 
     cmd = [
         "arm-none-eabi-gcc",
-        "-mcpu=cortex-m3", "-mthumb", "-Os", "-std=c99",
-        "-Wall", "-Wextra",
+        "-mcpu=cortex-m0plus", "-mthumb", "-Os", "-std=c99",
+        "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections",
         "-nostartfiles", "--specs=nano.specs", "--specs=nosys.specs",
-        f"-I{REPO / 'include'}", f"-I{REPO / 'src'}", f"-I{REPO / 'adapters/lvgl'}", f"-I{qdir}",
+        "-Iinclude", "-Isrc", "-Iadapters/lvgl", f"-I{rel_qdir}",
     ]
     if has_cjk:
         cmd.append("-DGT_QEMU_HAS_CJK_CFF_HEADER=1")
     for _, rel_src in ENGINE_SRCS:
-        cmd.append(str(REPO / rel_src))
+        cmd.append(rel_src)
     cmd.extend([
-        str(runner_c),
-        f"-T{ld_script}",
-        f"-Wl,--gc-sections,-Map={map_out}",
-        "-o", str(elf_out),
+        rel_runner,
+        f"-T{rel_ld}",
+        f"-Wl,--gc-sections,-Map={rel_map}",
+        "-o", rel_elf,
     ])
     run_cmd(cmd)
 
@@ -220,7 +223,7 @@ def run_qemu_cortex_m() -> dict:
             "-monitor", "none",
             "-serial", "none",
             "-semihosting-config", "enable=on,target=native",
-            "-kernel", str(elf_out),
+            "-kernel", rel_elf,
         ]
     qemu_out = run_cmd(qemu_cmd)
     print(qemu_out)

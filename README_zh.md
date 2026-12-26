@@ -2,7 +2,9 @@
 
 ### 8KB 固定静态内存 · 100% 零 `malloc` · 原生直读 TTF 与 OTF/CFF 的嵌入式微矢量字库引擎
 
+[![CI](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml/badge.svg)](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml)
 [![开源协议](https://img.shields.io/badge/License-Apache_2.0-2ea44f.svg)](./LICENSE)
+[![ARM代码体积](https://img.shields.io/badge/ARM_Code_Flash-12.7KB_(纯TTF)_%7C_18.0KB_(TTF%2BCFF全开)-success.svg)](#多生态开箱即用构建与移植指南)
 [![零动态内存](https://img.shields.io/badge/Zero--Malloc-100%25_零动态堆分配-critical.svg)](#为什么我们要重造-gt-nanotype)
 [![8KB静态池](https://img.shields.io/badge/Static_RAM-8KB_黄金静态池_(极限4KB)-007ec6.svg)](#静态-ram-五分区精确字节账单0-b-尾差浪费)
 [![双格式直读](https://img.shields.io/badge/格式支持-TTF_(二次曲线)_%2B_OTF_(CID_CFF三次曲线)-8a2be2.svg)](#为什么我们要重造-gt-nanotype)
