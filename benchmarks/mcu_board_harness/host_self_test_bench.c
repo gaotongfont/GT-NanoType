@@ -14,6 +14,9 @@
  *    while confirming `GT-NanoType` uses 0 heap allocations and achieves 4KB == 8KB bit-exactness.
  */
 #define _CRT_SECURE_NO_WARNINGS
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "gt_nano_mcu_bench.h"
 
 #include <stdio.h>

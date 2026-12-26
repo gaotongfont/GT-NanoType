@@ -14,6 +14,9 @@
  *   CLI flags (`--font <path>`, `--json <out.json>`) or `GT_NANO_FONT_PATHS` env.
  */
 #define _CRT_SECURE_NO_WARNINGS
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "gt_nanotype.h"
 #include "lv_gt_nanotype.h"
 
