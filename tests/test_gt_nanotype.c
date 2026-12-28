@@ -439,7 +439,11 @@ static void test_log_cb(void *log_user, int level, const char *message)
 }
 
 /* Static buffers in BSS (simulating MCU SRAM — engine itself uses 0 heap) */
-static uint8_t s_work_too_small[2048];
+static uint8_t s_work_too_small[1536];
+#if defined(GT_NANO_DISABLE_CFF)
+static uint8_t s_work_2k_xip[GT_NANO_WORKBUF_XIP_TINY_TTF];
+static uint8_t s_work_3k_tiny[GT_NANO_WORKBUF_TINY_TTF];
+#endif
 static uint8_t s_work_4k[GT_NANO_WORKBUF_MIN];
 static uint8_t s_work_8k[GT_NANO_WORKBUF_RECOMMENDED];
 static uint8_t s_work_10k[10240];
@@ -447,9 +451,29 @@ static uint8_t s_work_unaligned[GT_NANO_WORKBUF_MIN + 16];
 
 static uint8_t s_synth_ttf_buf[1024];
 static uint8_t s_synth_otf_buf[1024];
-static uint8_t s_bmp_a[256 * 256];
-static uint8_t s_bmp_b[256 * 256];
+static uint8_t s_bmp_a[320 * 320];
+static uint8_t s_bmp_b[320 * 320];
 static uint8_t s_lv_bmp[128 * 128];
+
+static void bind_cfg_io(gt_nano_config_t *cfg, sim_spi_flash_t *flash, int use_xip)
+{
+    cfg->font_file_size = flash->flash_size;
+    if (use_xip) {
+        cfg->xip_base = flash->flash_image;
+        cfg->read_fn  = NULL;
+        cfg->io_user  = NULL;
+    } else {
+        cfg->xip_base = NULL;
+        cfg->read_fn  = sim_spi_flash_read_cb;
+        cfg->io_user  = flash;
+    }
+}
+
+#if defined(GT_NANO_XIP_ONLY)
+#define TEST_DEFAULT_XIP 1
+#else
+#define TEST_DEFAULT_XIP 0
+#endif
 
 static uint8_t *load_file_for_harness(const char *path, uint32_t *out_size)
 {
@@ -520,71 +544,128 @@ static void print_mem_ledger_json(FILE *jf, const char *tier_name, const gt_nano
         comma ? "," : "");
 }
 
-static int verify_4k_vs_8k_bit_exact(const sim_spi_flash_t *flash_src,
-                                     const uint32_t *codepoints,
-                                     size_t cp_count)
+static int verify_tier_pair_bit_exact_ex(const sim_spi_flash_t *flash_src,
+                                         uint8_t *buf_a, uint32_t size_a, int xip_a,
+                                         uint8_t *buf_b, uint32_t size_b, int xip_b,
+                                         const uint32_t *codepoints,
+                                         size_t cp_count)
 {
-    static const uint16_t sizes[4] = {16, 24, 48, 96};
-    sim_spi_flash_t f4 = *flash_src;
-    sim_spi_flash_t f8 = *flash_src;
-    gt_nano_config_t cfg4, cfg8;
-    gt_nano_ctx_t *ctx4 = NULL, *ctx8 = NULL;
-    gt_font_face_t face4, face8;
+    static const uint16_t sizes[6] = {16, 24, 48, 96, 128, 256};
+    sim_spi_flash_t fa = *flash_src;
+    sim_spi_flash_t fb = *flash_src;
+    gt_nano_config_t cfga, cfgb;
+    gt_nano_ctx_t *ctxa = NULL, *ctxb = NULL;
+    gt_font_face_t facea, faceb;
+    gt_nano_diagnostics_t da;
     size_t i, s;
 
-    memset(&cfg4, 0, sizeof(cfg4));
-    cfg4.work_buf              = s_work_4k;
-    cfg4.work_buf_size         = sizeof(s_work_4k);
-    cfg4.read_fn               = sim_spi_flash_read_cb;
-    cfg4.io_user               = &f4;
-    cfg4.font_file_size        = f4.flash_size;
-    cfg4.suppress_upgrade_hint = 1;
+    memset(&cfga, 0, sizeof(cfga));
+    cfga.work_buf              = buf_a;
+    cfga.work_buf_size         = size_a;
+    cfga.suppress_upgrade_hint = 1;
+    bind_cfg_io(&cfga, &fa, xip_a);
 
-    cfg8 = cfg4;
-    cfg8.work_buf              = s_work_8k;
-    cfg8.work_buf_size         = sizeof(s_work_8k);
-    cfg8.io_user               = &f8;
+    memset(&cfgb, 0, sizeof(cfgb));
+    cfgb.work_buf              = buf_b;
+    cfgb.work_buf_size         = size_b;
+    cfgb.suppress_upgrade_hint = 1;
+    bind_cfg_io(&cfgb, &fb, xip_b);
 
-    if (gt_nano_init(&cfg4, &ctx4, &face4) != GT_FONT_OK) return -1;
-    if (gt_nano_init(&cfg8, &ctx8, &face8) != GT_FONT_OK) return -2;
+    if (gt_nano_init(&cfga, &ctxa, &facea) != GT_FONT_OK) return -1;
+    if (gt_nano_init(&cfgb, &ctxb, &faceb) != GT_FONT_OK) return -2;
 
-    for (s = 0; s < 4; s++) {
+    if (xip_a) {
+        gt_nano_get_diagnostics(ctxa, &da);
+        if (da.mem.io_page_cache_bytes != 0u || da.mem.io_page_count != 0u || da.io_read_calls != 0u) {
+            printf("FAIL XIP zero-page-cache invariant violated: p1=%u pages=%u calls=%llu\n",
+                   da.mem.io_page_cache_bytes, da.mem.io_page_count,
+                   (unsigned long long)da.io_read_calls);
+            return -6;
+        }
+    }
+
+    for (s = 0; s < 6; s++) {
         uint16_t px = sizes[s];
         for (i = 0; i < cp_count; i++) {
-            gt_glyph_metrics_t m4, m8;
-            int rc4, rc8;
+            gt_glyph_metrics_t ma, mb;
+            int rca, rcb;
             size_t bytes;
 
             memset(s_bmp_a, 0xAA, sizeof(s_bmp_a));
             memset(s_bmp_b, 0x55, sizeof(s_bmp_b));
 
-            rc4 = gt_font_render_glyph_to_buffer(&face4, codepoints[i], px,
+            rca = gt_font_render_glyph_to_buffer(&facea, codepoints[i], px,
                                                  GT_PIXEL_FMT_GRAY8,
-                                                 s_bmp_a, 0, sizeof(s_bmp_a), &m4);
-            rc8 = gt_font_render_glyph_to_buffer(&face8, codepoints[i], px,
+                                                 s_bmp_a, 0, sizeof(s_bmp_a), &ma);
+            rcb = gt_font_render_glyph_to_buffer(&faceb, codepoints[i], px,
                                                  GT_PIXEL_FMT_GRAY8,
-                                                 s_bmp_b, 0, sizeof(s_bmp_b), &m8);
-            if (rc4 != GT_FONT_OK || rc8 != GT_FONT_OK) {
-                printf("FAIL render U+%04X @ %upx: rc4=%d rc8=%d\n",
-                       codepoints[i], px, rc4, rc8);
+                                                 s_bmp_b, 0, sizeof(s_bmp_b), &mb);
+            if (rca != GT_FONT_OK || rcb != GT_FONT_OK) {
+                printf("FAIL render (%uB/xip=%d vs %uB/xip=%d) U+%04X @ %upx: rca=%d rcb=%d\n",
+                       size_a, xip_a, size_b, xip_b, codepoints[i], px, rca, rcb);
                 return -3;
             }
-            if (m4.bbox_w != m8.bbox_w || m4.bbox_h != m8.bbox_h ||
-                m4.bearing_x != m8.bearing_x || m4.bearing_y != m8.bearing_y ||
-                m4.advance_x != m8.advance_x) {
-                printf("FAIL metrics mismatch 4K vs 8K U+%04X @ %upx\n",
-                       codepoints[i], px);
+            if (ma.bbox_w != mb.bbox_w || ma.bbox_h != mb.bbox_h ||
+                ma.bearing_x != mb.bearing_x || ma.bearing_y != mb.bearing_y ||
+                ma.advance_x != mb.advance_x) {
+                printf("FAIL metrics mismatch (%uB vs %uB) U+%04X @ %upx\n",
+                       size_a, size_b, codepoints[i], px);
                 return -4;
             }
-            bytes = (size_t)m4.bbox_w * (size_t)m4.bbox_h;
+            bytes = (size_t)ma.bbox_w * (size_t)ma.bbox_h;
             if (bytes > 0 && memcmp(s_bmp_a, s_bmp_b, bytes) != 0) {
-                printf("FAIL bitmap mismatch 4K vs 8K U+%04X @ %upx (%ux%u)\n",
-                       codepoints[i], px, m4.bbox_w, m4.bbox_h);
+                printf("FAIL bitmap mismatch (%uB vs %uB) U+%04X @ %upx (%ux%u)\n",
+                       size_a, size_b, codepoints[i], px, ma.bbox_w, ma.bbox_h);
                 return -5;
             }
         }
     }
     return 0;
+}
+
+static int verify_4k_vs_8k_bit_exact(const sim_spi_flash_t *flash_src,
+                                     const uint32_t *codepoints,
+                                     size_t cp_count)
+{
+    int rc = verify_tier_pair_bit_exact_ex(flash_src,
+                                           s_work_4k, (uint32_t)sizeof(s_work_4k), TEST_DEFAULT_XIP,
+                                           s_work_8k, (uint32_t)sizeof(s_work_8k), TEST_DEFAULT_XIP,
+                                           codepoints, cp_count);
+    if (rc != 0) return rc;
+#if !defined(GT_NANO_XIP_ONLY)
+    /* Verify runtime XIP (4KB, 0 B page cache, read_fn=NULL) == SPI Flash Paged (8KB) */
+    rc = verify_tier_pair_bit_exact_ex(flash_src,
+                                       s_work_4k, (uint32_t)sizeof(s_work_4k), 1 /* XIP */,
+                                       s_work_8k, (uint32_t)sizeof(s_work_8k), 0 /* SPI */,
+                                       codepoints, cp_count);
+    if (rc != 0) return rc;
+#endif
+#if defined(GT_NANO_DISABLE_CFF)
+    rc = verify_tier_pair_bit_exact_ex(flash_src,
+                                       s_work_3k_tiny, (uint32_t)sizeof(s_work_3k_tiny), TEST_DEFAULT_XIP,
+                                       s_work_8k, (uint32_t)sizeof(s_work_8k), TEST_DEFAULT_XIP,
+                                       codepoints, cp_count);
+    if (rc != 0) return rc;
+    /* Verify 2KB (2048 B) XIP Tiny-TTF == 8KB */
+    rc = verify_tier_pair_bit_exact_ex(flash_src,
+                                       s_work_2k_xip, (uint32_t)sizeof(s_work_2k_xip), 1 /* XIP */,
+                                       s_work_8k, (uint32_t)sizeof(s_work_8k), TEST_DEFAULT_XIP,
+                                       codepoints, cp_count);
+#endif
+    return rc;
+}
+
+static int probe_font_supported_in_profile(const sim_spi_flash_t *flash_src)
+{
+    sim_spi_flash_t f = *flash_src;
+    gt_nano_config_t cfg;
+    gt_nano_ctx_t *ctx = NULL;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.work_buf              = s_work_8k;
+    cfg.work_buf_size         = sizeof(s_work_8k);
+    cfg.suppress_upgrade_hint = 1;
+    bind_cfg_io(&cfg, &f, TEST_DEFAULT_XIP);
+    return gt_nano_init(&cfg, &ctx, NULL);
 }
 
 typedef struct {
@@ -641,8 +722,13 @@ int main(int argc, char **argv)
     {
         sim_spi_flash_t flash_ttf;
         sim_spi_flash_t flash_otf;
+        sim_spi_flash_t *active_flash;
+        sim_spi_flash_t *disabled_flash;
         gt_nano_config_t cfg;
         gt_nano_ctx_t *ctx = NULL;
+#if defined(GT_NANO_DISABLE_CFF)
+        gt_nano_diagnostics_t d2_xip, d3;
+#endif
         gt_nano_diagnostics_t d4, d8, d10;
         uint32_t misalign;
         int rc;
@@ -654,18 +740,71 @@ int main(int argc, char **argv)
         flash_otf.flash_image = s_synth_otf_buf;
         flash_otf.flash_size  = synth_otf_len;
 
+#if defined(GT_NANO_DISABLE_CFF)
+        active_flash   = &flash_ttf;
+        disabled_flash = &flash_otf;
+#elif defined(GT_NANO_DISABLE_GLYF)
+        active_flash   = &flash_otf;
+        disabled_flash = &flash_ttf;
+#else
+        active_flash   = &flash_otf;
+        disabled_flash = NULL;
+#endif
+
+        if (disabled_flash) {
+            memset(&cfg, 0, sizeof(cfg));
+            cfg.work_buf              = s_work_8k;
+            cfg.work_buf_size         = sizeof(s_work_8k);
+            cfg.suppress_upgrade_hint = 1;
+            bind_cfg_io(&cfg, disabled_flash, TEST_DEFAULT_XIP);
+            rc = gt_nano_init(&cfg, &ctx, NULL);
+            if (rc != GT_FONT_ERR_UNSUPPORTED) {
+                printf("FAIL: Disabled outline format expected GT_FONT_ERR_UNSUPPORTED, got %d\n", rc);
+                if (jf) fclose(jf);
+                return 1;
+            }
+            printf("[PASS] Disabled outline format guard returned GT_FONT_ERR_UNSUPPORTED cleanly.\n");
+        }
+
         /* Verify small-buffer rejection guard */
         memset(&cfg, 0, sizeof(cfg));
         cfg.work_buf       = s_work_too_small;
         cfg.work_buf_size  = sizeof(s_work_too_small);
-        cfg.read_fn        = sim_spi_flash_read_cb;
-        cfg.io_user        = &flash_otf;
-        cfg.font_file_size = synth_otf_len;
+        bind_cfg_io(&cfg, active_flash, TEST_DEFAULT_XIP);
         rc = gt_nano_init(&cfg, &ctx, NULL);
         if (rc != GT_FONT_ERR_WORKBUF_SMALL) {
             printf("FAIL: Expected GT_FONT_ERR_WORKBUF_SMALL, got %d\n", rc);
             if (jf) fclose(jf);
             return 1;
+        }
+
+        /* XIP bounds-check & missing-xip_base guard tests */
+        {
+            gt_nano_config_t xcfg;
+            memset(&xcfg, 0, sizeof(xcfg));
+            xcfg.work_buf              = s_work_4k;
+            xcfg.work_buf_size         = sizeof(s_work_4k);
+            xcfg.xip_base              = active_flash->flash_image;
+            xcfg.font_file_size        = 32u;
+            xcfg.suppress_upgrade_hint = 1;
+            if (gt_nano_init(&xcfg, &ctx, NULL) == GT_FONT_OK) {
+                printf("FAIL: Truncated XIP font_file_size should have failed bounds check!\n");
+                return 1;
+            }
+            xcfg.font_file_size = 0u;
+            if (gt_nano_init(&xcfg, &ctx, NULL) != GT_FONT_ERR_ARG) {
+                printf("FAIL: XIP with font_file_size=0 expected GT_FONT_ERR_ARG!\n");
+                return 1;
+            }
+#if defined(GT_NANO_XIP_ONLY)
+            xcfg.xip_base       = NULL;
+            xcfg.read_fn        = sim_spi_flash_read_cb;
+            xcfg.font_file_size = active_flash->flash_size;
+            if (gt_nano_init(&xcfg, &ctx, NULL) != GT_FONT_ERR_ARG) {
+                printf("FAIL: GT_NANO_XIP_ONLY without xip_base expected GT_FONT_ERR_ARG!\n");
+                return 1;
+            }
+#endif
         }
 
         /* Cortex-M0 strict unaligned workspace test across ALL offsets +1..+7 */
@@ -691,15 +830,58 @@ int main(int argc, char **argv)
             }
         }
 
-        /* Verify 4KB == 8KB bit-exact parity on BOTH synthetic Micro-TTF & Micro-CFF OTF */
-        if (verify_4k_vs_8k_bit_exact(&flash_ttf, s_synth_cps, 3u) != 0 ||
-            verify_4k_vs_8k_bit_exact(&flash_otf, s_synth_cps, 3u) != 0) {
-            printf("FAIL: Synthetic TTF/OTF 4KB vs 8KB bit-exact check failed!\n");
+        /* Verify 2KB/3KB/4KB == 8KB & XIP == SPI bit-exact parity on active synthetic font(s) */
+#if !defined(GT_NANO_DISABLE_GLYF)
+        if (verify_4k_vs_8k_bit_exact(&flash_ttf, s_synth_cps, 3u) != 0) {
+            printf("FAIL: Synthetic TTF tier/XIP bit-exact check failed!\n");
             if (jf) fclose(jf);
             return 1;
         }
+#endif
+#if !defined(GT_NANO_DISABLE_CFF)
+        if (verify_4k_vs_8k_bit_exact(&flash_otf, s_synth_cps, 3u) != 0) {
+            printf("FAIL: Synthetic OTF tier/XIP bit-exact check failed!\n");
+            if (jf) fclose(jf);
+            return 1;
+        }
+#endif
 
-        /* 4KB, 8KB (with advisory log check), 10KB exact zero-slack ledgers */
+        /* 2KB XIP & 3KB (when DISABLE_CFF), 4KB, 8KB (with advisory log check), 10KB exact zero-slack ledgers */
+#if defined(GT_NANO_DISABLE_CFF)
+        {
+            gt_nano_config_t x2cfg;
+            memset(&x2cfg, 0, sizeof(x2cfg));
+            x2cfg.work_buf              = s_work_2k_xip;
+            x2cfg.work_buf_size         = sizeof(s_work_2k_xip);
+            x2cfg.xip_base              = active_flash->flash_image;
+            x2cfg.font_file_size        = active_flash->flash_size;
+            x2cfg.suppress_upgrade_hint = 1;
+            if (gt_nano_init(&x2cfg, &ctx, NULL) != GT_FONT_OK) {
+                printf("FAIL: 2KB XIP Tiny-TTF (2048 B) gt_nano_init failed!\n");
+                return 1;
+            }
+            gt_nano_get_diagnostics(ctx, &d2_xip);
+            if (d2_xip.mem.io_page_cache_bytes != 0u || d2_xip.mem.unused_slack_bytes != 0u) {
+                printf("FAIL: 2KB XIP Tiny-TTF expected 0B page cache & 0B slack!\n");
+                return 1;
+            }
+            x2cfg.work_buf      = s_work_unaligned + 3u;
+            x2cfg.work_buf_size = GT_NANO_WORKBUF_XIP_TINY_TTF + 8u;
+            if (gt_nano_init(&x2cfg, &ctx, NULL) != GT_FONT_OK) {
+                printf("FAIL: Unaligned 2KB XIP Tiny-TTF init failed!\n");
+                return 1;
+            }
+        }
+        cfg.work_buf              = s_work_3k_tiny;
+        cfg.work_buf_size         = sizeof(s_work_3k_tiny);
+        cfg.suppress_upgrade_hint = 1;
+        if (gt_nano_init(&cfg, &ctx, NULL) != GT_FONT_OK) {
+            printf("FAIL: 3KB Tiny-TTF (3072 B) gt_nano_init failed!\n");
+            return 1;
+        }
+        gt_nano_get_diagnostics(ctx, &d3);
+#endif
+
         cfg.work_buf              = s_work_4k;
         cfg.work_buf_size         = sizeof(s_work_4k);
         cfg.suppress_upgrade_hint = 1;
@@ -742,6 +924,10 @@ int main(int argc, char **argv)
 
         if (jf) {
             fprintf(jf, "  \"memory_ledgers\": {\n");
+#if defined(GT_NANO_DISABLE_CFF)
+            print_mem_ledger_json(jf, "tier_2kb_xip_tiny_ttf", &d2_xip.mem, 1);
+            print_mem_ledger_json(jf, "tier_3kb_tiny_ttf", &d3.mem, 1);
+#endif
             print_mem_ledger_json(jf, "tier_4kb_min", &d4.mem, 1);
             print_mem_ledger_json(jf, "tier_8kb_recommended", &d8.mem, 1);
             print_mem_ledger_json(jf, "tier_10kb_extended", &d10.mem, 0);
@@ -822,6 +1008,12 @@ int main(int argc, char **argv)
             flash.flash_image = fimg;
             flash.flash_size  = fsz;
 
+            if (probe_font_supported_in_profile(&flash) == GT_FONT_ERR_UNSUPPORTED) {
+                printf("  [SKIP] Font %s skipped in cropped profile.\n", fonts[fi].label);
+                free(fimg);
+                continue;
+            }
+
             if (verify_4k_vs_8k_bit_exact(&flash, suite, suite_len) != 0) {
                 printf("FAIL: 4KB vs 8KB bit-exact test failed on %s\n", fonts[fi].label);
                 free(fimg);
@@ -832,10 +1024,8 @@ int main(int argc, char **argv)
             memset(&cfg, 0, sizeof(cfg));
             cfg.work_buf              = s_work_8k;
             cfg.work_buf_size         = sizeof(s_work_8k);
-            cfg.read_fn               = sim_spi_flash_read_cb;
-            cfg.io_user               = &flash;
-            cfg.font_file_size        = fsz;
             cfg.suppress_upgrade_hint = 1;
+            bind_cfg_io(&cfg, &flash, TEST_DEFAULT_XIP);
 
             if (gt_nano_init(&cfg, &ctx, &face) != GT_FONT_OK) {
                 free(fimg);

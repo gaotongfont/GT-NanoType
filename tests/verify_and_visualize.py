@@ -112,6 +112,7 @@ class GtNanoConfig(ctypes.Structure):
         ("suppress_upgrade_hint", ctypes.c_uint8),
         ("log_fn", ctypes.c_void_p),
         ("log_user", ctypes.c_void_p),
+        ("xip_base", ctypes.c_void_p),
     ]
 
 

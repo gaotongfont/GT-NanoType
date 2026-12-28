@@ -1,21 +1,31 @@
-# GT-NanoType™
+# GT-NanoType™ `v0.2.0`
 
-### 8KB 固定静态内存 · 100% 零 `malloc` · 原生直读 TTF 与 OTF/CFF 的嵌入式微矢量字库引擎
+### 2KB–8KB 确定性静态内存 · 零 `malloc` / 零浮点 / 零 `.bss` · 原生直读 TTF 与 OTF/CFF 的嵌入式微矢量字库引擎
 
 [![CI](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml/badge.svg)](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml)
+[![版本](https://img.shields.io/badge/Release-v0.2.0-blue.svg)](#v020-重磅升级亮点)
 [![开源协议](https://img.shields.io/badge/License-Apache_2.0-2ea44f.svg)](./LICENSE)
-[![ARM代码体积](https://img.shields.io/badge/ARM_Code_Flash-12.7KB_(纯TTF)_%7C_18.0KB_(TTF%2BCFF全开)-success.svg)](#多生态开箱即用构建与移植指南)
-[![零动态内存](https://img.shields.io/badge/Zero--Malloc-100%25_零动态堆分配-critical.svg)](#为什么我们要重造-gt-nanotype)
-[![8KB静态池](https://img.shields.io/badge/Static_RAM-8KB_黄金静态池_(极限4KB)-007ec6.svg)](#静态-ram-五分区精确字节账单0-b-尾差浪费)
-[![双格式直读](https://img.shields.io/badge/格式支持-TTF_(二次曲线)_%2B_OTF_(CID_CFF三次曲线)-8a2be2.svg)](#为什么我们要重造-gt-nanotype)
+[![ARM代码体积](https://img.shields.io/badge/ARM_Code_Flash-~11.9KB_(纯TTF_XIP)_%7C_~19.4KB_(双引擎)-success.svg)](#arm-cortex-m-模块化代码体积零堆审计与-v020-性能实测)
+[![零动态内存](https://img.shields.io/badge/Determinism-0_malloc_%7C_0_float_%7C_0_.bss-critical.svg)](#为什么我们要重造-gt-nanotype)
+[![静态池](https://img.shields.io/badge/Static_RAM-2KB_(XIP)_%7C_3KB_%7C_4KB_%7C_8KB-007ec6.svg)](#静态-ram-五分区精确字节账单0-b-尾差浪费)
+[![双格式直读](https://img.shields.io/badge/格式支持-TTF_(二次曲线)_%2B_OTF_(CID_CFF)_%2B_XIP直读-8a2be2.svg)](#为什么我们要重造-gt-nanotype)
 [![LVGL开箱即用](https://img.shields.io/badge/LVGL-v8.x_%26_v9.x_1分钟平替-ff69b4.svg)](#1-分钟无痛平替-lv_tiny_ttf)
-[![目标芯片](https://img.shields.io/badge/MCU-Cortex--M0%2B_%7C_RISC--V_%7C_ESP32-orange.svg)](#多生态开箱即用构建与移植指南)
+[![目标芯片](https://img.shields.io/badge/MCU-Cortex--M0%2B_%7C_M4_%7C_RISC--V_%7C_ESP32-orange.svg)](#多生态开箱即用构建与移植指南)
 
 **[English](./README.md)** | **简体中文** | **[GitHub 主仓](https://github.com/gaotongfont/GT-NanoType)** | **[Gitee 国内高速镜像](https://gitee.com/genitop/gt-nanotype)**
 
 `GT-NanoType` 是由 **高通字库（Genitop）** 以纯 C99 净室架构面向无 MMU 单片机（MCU）、RTOS 实时系统与工业/消费级彩屏 HMI 打造的轻量级开源矢量字体渲染引擎。
 
-只需在 `.bss` 段划出一块 **`static uint8_t workbuf[8192]`（8KB 黄金静态数组）**，无需任何格式转换即可**直接加载原版 `.ttf`、`.otf` 与 `.ttc` 字体文件（原生支持 `SourceHanSansCN-Regular.otf` 思源黑体、思源宋体、阿里普惠体等 CID-keyed CFF 三次贝塞尔曲线字库）**，全程 **0 次 `malloc / realloc / free` 调用、0 层 C 函数递归**，并针对不支持非对齐内存访问的 **ARM Cortex-M0/M0+** 完成严格硬件安全加固，彻底终结嵌入式矢量字库的内存碎片与死机隐患。
+只需在 `.bss` 段划出一块固定静态数组——低至 **`2 KB`（`2,048 B`，纯 TTF XIP 直读）**、**`3 KB`（`3,072 B`，纯 TTF SPI）**、**`4 KB`（`4,096 B`，TTF+OTF 双引擎极限）** 或 **`8 KB`（`8,192 B`，黄金推荐档）**——无需任何格式转换即可**直接加载原版 `.ttf`、`.otf` 与 `.ttc` 字体文件（原生支持 `SourceHanSansCN-Regular.otf` 思源黑体、思源宋体、阿里普惠体等 CID-keyed CFF 三次贝塞尔曲线字库）**，全程 **0 次 `malloc / realloc / free`、0 浮点指令、0 字节全局 `.bss`、0 层 C 函数递归**，并在 ARM Cortex-M0+ QEMU 硬件非对齐陷阱（`SCB->CCR.UNALIGN_TRP = 1`）下全量通过验证，彻底终结嵌入式矢量字库的内存碎片与死机隐患。
+
+---
+
+## `v0.2.0` 重磅升级亮点
+
+- **`P4 → P3` 单趟紧凑 26.6 轮廓缓存**：解码轮廓阶段直接复用空闲扫描线工作区缓存紧凑定点数轮廓段，彻底消除多条带光栅化时的重复 Flash 轮廓解析。在同规格 **ARM Cortex-M4 QEMU（`mps2-an386`，`arm-none-eabi-gcc -Os`）** 裸机指令数基准下，单字渲染较 `v0.1.0` 提速 **`9×~11×`**，正面跑赢动态堆软浮点 `lv_tiny_ttf` **`2.1×~2.6×`**，同时使复杂 OTF 汉字外部 SPI Flash 读取次数再降 **`-91%`**。
+- **内循环清零 64 位软除（`__aeabi_ldivmod` / `__aeabi_uldivmod == 0`）**：以防溢出定点缩放替代内循环 64 位软除法，在 Cortex-M4 上彻底消除 `libgcc` 64 位软除开销。
+- **原生零缓存 XIP 直读（`cfg.xip_base` / `-DGT_NANO_XIP_ONLY`）+ O(1) MRU 页缓存短路**：内存映射片内/QSPI XIP Flash 模式下自动释放 **`0 B` 页缓存**，解锁 **`2 KB`（`2,048 B`）纯 TTF XIP** 极致静态工作区（`GT_NANO_WORKBUF_XIP_TINY_TTF`）；外部 SPI Flash 模式在关联 LRU 查表前新增 O(1) 最近命中（MRU）快速短路。
+- **6 档模块化 ROM 裁剪矩阵**：提供 `-DGT_NANO_DISABLE_CFF`、`-DGT_NANO_DISABLE_GLYF`、`-DGT_NANO_XIP_ONLY` 编译宏（及对应 CMake 选项 `GT_NANOTYPE_*`），按需裁剪后 ARM Cortex-M 代码体积下探至 **`~11.9 KB`~`13.3 KiB`（纯 TTF XIP）**，全 6 档保持 `0 B` `.data/.bss` 且跨工作区逐字节位一致（bit-exact）。
 
 ---
 
@@ -36,9 +46,9 @@
 
 ### `GT-NanoType` 的硬核破局方案
 
-- **8KB 黄金静态内存池 · 100% Zero-Malloc & Zero-Recursion**：所有轮廓栈、流式边表与工作区严格收敛在调用方传入的固定静态数组内（**推荐 `8 KB`，`5~10 KB` 可调，极限 `4 KB` 即可跑通且输出逐像素 100% bit-exact 一致**），源码与 `.obj` 符号表双重审计零堆分配，无非对齐指针强转与有符号移位未定义行为，天然契合车规/工控 MISRA-C 禁堆规范。*（注：具体固件总 RAM 占用与渲染耗时，统一以目标 Cortex-M / RISC-V 硬件编译 `.map` 与实机测试为准。）*
-- **原生通吃 `.ttf` + `.otf`（含 CID-keyed CFF 三次曲线）+ `.ttc`**：内置无顶点缓冲三游标 `glyf` 解码器（含多层 `2×2` 仿射复合字定深栈）与有界栈 Type 2 Charstring 解释器，原版思源黑体 `.otf` 零转换直读。
-- **非零环绕逐行流式扫描线光栅化 + `20 × 128B` SPI 页缓存/微缓存**：摒弃整字大位图/全顶点一次性堆展开，32 位交点最低位内嵌方向位实现零额外 RAM 开销的 **Non-Zero Winding** 填充（根除笔画叠压处的交叉漏白洞）；配合 20 路关联 `128 B` SPI Flash 页窗口缓存与 `cmap`/紧致包围盒微缓存，大幅收敛跨表随机 I/O。
+- **2KB–8KB 确定性静态内存池 · 0 `malloc` / 0 浮点 / 0 `.bss` / 0 递归**：所有轮廓栈、流式边表与工作区严格收敛在调用方传入的固定静态数组内（**`8 KB` 黄金推荐、`4 KB` 双格式极限、`3 KB` 纯 TTF SPI、`2 KB` 纯 TTF XIP，跨档位渲染输出 100% bit-exact 一致**），源码、MSVC `.obj` 与 ARM `.o` 三重审计零堆、零浮点、零 `.bss`，Cortex-M4 零 64 位软除（`__aeabi_ldivmod`），并在 QEMU 硬件非对齐陷阱（`SCB->CCR.UNALIGN_TRP = 1`）下通过 `+0..+7` 偏移全检，天然契合车规/工控 MISRA-C 规范。*（注：实际硬件板级帧率与整机 RAM 占用，统一以目标 Cortex-M / RISC-V 编译 `.map` 与实机测试为准。）*
+- **原生通吃 `.ttf` + `.otf`（含 CID-keyed CFF 三次曲线）+ `.ttc` 并支持模块化裁剪**：内置无顶点缓冲三游标 `glyf` 解码器（含多层 `2×2` 仿射复合字定深栈）与有界栈 Type 2 Charstring 解释器，原版思源黑体 `.otf` 零转换直读；支持通过 `-DGT_NANO_DISABLE_CFF`、`-DGT_NANO_DISABLE_GLYF`、`-DGT_NANO_XIP_ONLY` 一键裁剪未用模块。
+- **`P4 → P3` 单趟轮廓缓存 + 非零环绕流式光栅化 + O(1) MRU/LRU SPI 页缓存或零缓存 XIP**：轮廓单趟解码缓存于 `work_buf`，避免分带重复读 Flash；32 位交点内嵌方向位实现零额外 RAM 开销的 **Non-Zero Winding** 填充（根除笔画叠压漏白洞）；原生支持 **零缓存 XIP 内存映射直读（`cfg.xip_base`，页缓存 `0 B`）** 与 **外挂 SPI NOR Flash（O(1) MRU 短路 + `20 × 128 B` 关联 LRU 页缓存）**。
 - **纯 ROM 轻量 CJK 小字号清晰度增强**：内置 `256 B` `.rodata`（`0 B` RAM）感知对比度 Gamma LUT，针对 `12px~20px` 密集笔画汉字增强灰度层次，告别小字号发虚糊团。
 
 ---
@@ -57,11 +67,11 @@ flowchart TD
         T1 --> T2 --> T3 --> T4
     end
 
-    subgraph S_NANO ["2. 高通开源引擎 GT-NanoType (100% Zero-Malloc)"]
-        N1["原版 .ttf + 思源黑体等 CID-Keyed .otf 直读 (4~15 MB 或子集)"]
-        N2["20x128B SPI Flash 页缓存 + cmap/字宽微缓存 (收敛离散随机 I/O)"]
-        N3["调用方 8KB 固定静态数组 (5~10KB 可配 / 极限 4KB, 零 malloc 永无碎片)"]
-        N4["非零环绕流式扫描线光栅化 + 轻量 CJK 小字号清晰度增强"]
+    subgraph S_NANO ["2. 高通开源引擎 GT-NanoType v0.2.0 (0 malloc / 0 float / 0 .bss)"]
+        N1["原版 .ttf + 思源黑体等 CID-Keyed .otf 直读 (SPI Flash 或零缓存 XIP)"]
+        N2["O(1) MRU + 20x128B SPI 页缓存 (或 0B XIP 直读) + 查表微缓存"]
+        N3["调用方 2KB/3KB/4KB/8KB 静态池 (0 malloc / 0 float / 0 .bss)"]
+        N4["P4->P3 单趟轮廓缓存 + 非零环绕流式光栅化 + CJK 小字号清晰度增强"]
         N5["统一前端渲染驱动接口 (gt_font_face_t / lv_font_t / GT-HMI-Engine)"]
         N1 --> N2 --> N3 --> N4 --> N5
     end
@@ -77,17 +87,46 @@ flowchart TD
 
 ### 静态 RAM 五分区精确字节账单（`0 B` 尾差浪费）
 
-调用 `gt_nano_init()` 时，引擎在 `work_buf` 内按 8 字节严格对齐完成一次性静态切片（可通过 `gt_nano_get_diagnostics()` 实时读取对账）。以下为 x64 实测结构体账单（在 32 位 ARM Cortex-M / RISC-V 上因指针仅 4 字节，`ctx_header` 更紧凑，省出的空间自动并入扫描线交点池）：
+调用 `gt_nano_init()` 时，引擎在 `work_buf` 内按 8 字节严格对齐完成一次性静态切片（可通过 `gt_nano_get_diagnostics()` 实时读取对账）。以下为实测结构体字节账单（在 32 位 ARM Cortex-M / RISC-V 上因指针仅 4 字节，`ctx_header` 更紧凑——全双引擎 8KB 档仅 `416 B`、纯 TTF XIP 仅 `288 B`，省出的空间自动并入扫描线交点池，使 8KB 档交点池扩至 `312` 项、纯 TTF XIP 8KB 档高达 `1,236` 项）：
 
-| 静态工作区分区项 | `4,096 B` 极限档 (`GT_NANO_WORKBUF_MIN`) | **`8,192 B` 黄金推荐档 (`GT_NANO_WORKBUF_RECOMMENDED`)** | `10,240 B` 扩展档 (`10 KB`) | 分区职责与容量配置说明（以 `8,192 B` 黄金档为准） |
-| :--- | ---: | ---: | ---: | :--- |
-| **0. 引擎上下文头 (`ctx_header`)** | `472 B` (11.5%) | **`472 B`** (5.8%) | `472 B` (4.6%) | SFNT/CFF 表目录、全局排版度量、8B 对齐分区指针与 I/O 诊断计数器 |
-| **① SPI Flash 页缓存 (`io_page_cache`)** | `1,120 B` (27.3%) | **`2,800 B`** (34.2%) | `3,920 B` (38.3%) | **`20 路 × 128 B` 多路关联数据页 (`2,560 B`) + `240 B` LRU 标签**（4KB 档为 `8 × 128 B`） |
-| **② 查表热点微缓存 (`table_micro_cache`)** | `688 B` (16.8%) | **`1,760 B`** (21.5%) | `2,704 B` (26.4%) | **48 项 `cmap` RAM 路标 + 32 项 `cmap` LRU + 22 项度量/紧致包围盒缓存 + 8 项 CID `FDArray` 缓存** |
-| **③ 解析/复合字/子程序栈 (`parse_subr_stack`)** | `920 B` (22.5%) | **`1,192 B`** (14.5%) | `1,264 B` (12.3%) | **8 层 TTF `2×2` 仿射复合字栈 + CFF Type 2 VM（48 操作数 + 10 层 Subr + 32 瞬态槽）+ 12 层迭代 Bézier 栈**（`0` C 递归） |
-| **④ 流式扫描线光栅区 (`scanline_raster`)** | `896 B` (21.9%) | **`1,968 B`** (24.0%) | `1,880 B` (18.4%) | **`256 px` 覆盖率累加行 (`512 B`) + `256 B` 打包输出行 + `300` 个方向编码交点 (`1,200 B`)** |
-| **未用碎片尾差 (`unused_slack`)** | **`0 B`** (0.0%) | **`0 B`** (0.0%) | **`0 B`** (0.0%) | **100.00% 精确切片利用，`4,096 B` 与 `8,192 B` 渲染输出 100% 逐字节一致** |
-| **总计 (`work_buf_total`)** | **`4,096 B`** | **`8,192 B`** | **`10,240 B`** | **源码扫描 + `.obj` 符号表审计动态堆分配调用数 = `0`** |
+| 静态工作区分区项 | `2,048 B` 纯 TTF XIP (`GT_NANO_WORKBUF_XIP_TINY_TTF`) | `3,072 B` 纯 TTF SPI (`GT_NANO_WORKBUF_TINY_TTF`) | `4,096 B` 双引擎极限 (`GT_NANO_WORKBUF_MIN`) | **`8,192 B` 黄金推荐档 (`GT_NANO_WORKBUF_RECOMMENDED`)** | `10,240 B` 扩展档 (`10 KB`) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **0. 引擎上下文头 (`ctx_header`)** | `352 B` (17.2%) | `400 B` (13.0%) | `496 B` (12.1%) | **`496 B`** (6.1%) *（ARM32: `416 B`）* | `496 B` (4.8%) |
+| **① SPI Flash 页缓存 (`io_page_cache`)** | **`0 B`** (XIP 直读) | `840 B` (`6×128 B`) | `1,120 B` (`8×128 B`) | **`2,800 B`** (`20×128 B`, 34.2%) | `3,920 B` (`28×128 B`) |
+| **② 查表热点微缓存 (`table_micro_cache`)** | `288 B` (14.1%) | `400 B` (13.0%) | `688 B` (16.8%) | **`1,760 B`** (21.5%) | `2,448 B` (23.9%) |
+| **③ 解析/复合字/子程序栈 (`parse_subr_stack`)** | `432 B` (21.1%) | `432 B` (14.1%) | `936 B` (22.9%) | **`1,208 B`** (14.7%) *（ARM32: `1,200 B`）* | `1,280 B` (12.5%) |
+| **④ 流式扫描线光栅区 (`scanline_raster`)** | `976 B` (`196` 交点) | `1,000 B` (`202` 交点) | `856 B` (`118` 交点) | **`1,928 B`** (`290` 交点；*ARM32: `2,016 B` / `312`*) | `2,096 B` (`332` 交点) |
+| **未用碎片尾差 (`unused_slack`)** | **`0 B`** (0.0%) | **`0 B`** (0.0%) | **`0 B`** (0.0%) | **`0 B`** (0.0%) | **`0 B`** (0.0%) |
+| **总计 (`work_buf_total`)** | **`2,048 B`** | **`3,072 B`** | **`4,096 B`** | **`8,192 B`** | **`10,240 B`** |
+
+> *位一致保证*：经 Windows MSVC 与 32 位 ARM Cortex-M0+ QEMU（硬件 `SCB->CCR.UNALIGN_TRP = 1`）联合验证：**`2KB XIP == 3KB SPI == 4KB XIP/SPI == 8KB SPI` 渲染像素 100% bit-exact 一致**，动态堆分配数 `== 0`。
+
+---
+
+## ARM Cortex-M 模块化代码体积、零堆审计与 `v0.2.0` 性能实测
+
+> **实测口径与边界说明**：以下 ARM 代码体积、零堆/零浮点符号审计与硬件 MSP 栈水位均由 [`benchmarks/mcu_board_harness/qemu_cortex_m/run_arm_ci_audit.py`](./benchmarks/mcu_board_harness/qemu_cortex_m/run_arm_ci_audit.py)（`arm-none-eabi-gcc -Os -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections -Wl,--gc-sections`）及 QEMU `mps2-an385` / `mps2-an386` 裸机实测自动生成。**QEMU 仿真指令数仅反映纯 CPU 算法指令开销，不等同于物理 MCU 开发板实测微秒/毫秒耗时**（真实板级时序还受 Flash 等待周期、ART/I-Cache、SPI 总线速率/四线模式与 DMA 影响）；物理开发板实测请运行 [`benchmarks/mcu_board_harness/`](./benchmarks/mcu_board_harness/)。
+
+### 1. ARM Cortex-M4 / Cortex-M0+ 6 档模块化裁剪代码体积（`.text + .rodata`，`0 B` `.data/.bss`）
+
+全部 6 档均通过 `-Wall -Wextra -Werror` 严格编译、**`0` 动态堆符号（`malloc/free/_sbrk == 0`）**、**`0` 软浮点符号（`__aeabi_f*/__aeabi_d* == 0`）**、**`0 B` `.data` / `0 B` `.bss`**，且 Cortex-M4 全 6 档 **`0` 次引用 64 位软除符号（`__aeabi_ldivmod` / `__aeabi_uldivmod == 0`）**：
+
+| 模块化裁剪档位 | 编译宏 / CMake 选项 | Cortex-M4 链接后 Flash（`GCC 16.2 -Os`，含 LVGL 插件 + `newlib-nano`） | Cortex-M0+ 链接后 Flash（`GCC 16.2 -Os`） | 参考纯核心 Flash 区间（`GCC 13 -Os` / 不含 LVGL 胶水） | 最低静态工作区 | `.data + .bss` |
+| :--- | :--- | ---: | ---: | :---: | :---: | ---: |
+| **纯 TTF XIP** | `-DGT_NANO_DISABLE_CFF -DGT_NANO_XIP_ONLY` | **`13,588 B` (`13.27 KiB`)** | **`14,428 B` (`14.09 KiB`)** | `~11.9 KiB` | **`2,048 B` (`2 KB`)** | `0 B` |
+| **纯 TTF SPI+XIP** | `-DGT_NANO_DISABLE_CFF` | **`14,740 B` (`14.39 KiB`)** | **`15,672 B` (`15.30 KiB`)** | `~12.9 KiB` | **`3,072 B` (`3 KB`)** | `0 B` |
+| **纯 OTF XIP** | `-DGT_NANO_DISABLE_GLYF -DGT_NANO_XIP_ONLY` | **`16,652 B` (`16.26 KiB`)** | **`17,512 B` (`17.10 KiB`)** | `~14.8 KiB` | `4,096 B` (`4 KB`) | `0 B` |
+| **纯 OTF SPI+XIP** | `-DGT_NANO_DISABLE_GLYF` | **`17,636 B` (`17.22 KiB`)** | **`18,588 B` (`18.15 KiB`)** | `~15.8 KiB` | `4,096 B` (`4 KB`) | `0 B` |
+| **全双引擎 XIP** | `-DGT_NANO_XIP_ONLY` | **`20,084 B` (`19.61 KiB`)** | **`21,104 B` (`20.61 KiB`)** | `~18.2 KiB` | `4,096 B` (`4 KB`) | `0 B` |
+| **全双引擎 SPI+XIP** | *（默认）* | **`21,356 B` (`20.86 KiB`)** | **`22,552 B` (`22.02 KiB`)** | `~19.4 KiB` | `4,096 B`（推荐 `8 KB`） | `0 B` |
+
+- **32 位 ARM 裸机硬件 MSP 调用栈峰值（QEMU `mps2-an385` `0xA5` 染色回扫，`SCB->CCR.UNALIGN_TRP = 1`）**：
+  - `gt_nano_init()`：**`436 B`**（纯 TTF XIP）/ **`524 B`**（完整 TTF）/ **`780 B`**（CID-CFF 思源黑体 OTF）
+  - `gt_font_render_glyph_stream()` @ `24px`：**`1,184 B`~`1,200 B`**（`2×2` 仿射复合字 TTF）/ **`1,236 B`**（48 画 CID-CFF `龘` U+9F98 含子程序）
+- **同规格 ARM Cortex-M4 QEMU（`mps2-an386`，`arm-none-eabi-gcc -Os`）`v0.2.0` 算法提速**：
+  - 受益于 `P4 → P3` 单趟紧凑轮廓缓存、O(1) MRU 页缓存短路与清零内循环 `__aeabi_ldivmod` 64 位软除，单字渲染指令数较 `v0.1.0` 提速 **`9×~11×`**；
+  - 在同规格 Cortex-M4 QEMU 裸机仿真下，单字指令数正面领先动态堆软浮点 `lv_tiny_ttf` **`2.1×~2.6×`**，且全程保持 **`0 B` 动态堆**（对比 `lv_tiny_ttf` 数十 KB 锯齿堆峰值）；
+  - OTF 复杂汉字外部 SPI Flash 读取次数较无缓存多趟解析降低 **`-91%`**（如 48 画思源黑体 `龘` 冷渲染在 `8 KB` SPI 模式下收敛至 **`25` 次 / `3,200 B`**，XIP 直读模式下为 **`0` 次 / `0 B`**）。
 
 ---
 
@@ -120,12 +159,12 @@ flowchart TD
 
 | 原厂未改动字库文件 | `gt_nano_init()` 初始化读取 | 常用字 `永` / `A` 冷渲染 I/O | 常用字 `永` / `A` 热重绘 I/O | LVGL `5×` 重复排版 `get_glyph_dsc()` I/O | 48 画极限字 `龘` / `Ö` 冷渲染 I/O | 混合字集热缓存页命中率 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`SourceHanSansCN-Regular.otf`** (`7.98 MB` CID-OTF) | `70` 次 (`8,960 B`) | **`20` 次 (`2,560 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`28` 次 (`3,584 B`)** | **`98.91%`** |
-| **`simhei.ttf`** (`9.29 MB` TTF) | `11` 次 (`1,408 B`) | **`9` 次 (`1,152 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`15` 次 (`1,920 B`)** | **`99.92%`** |
-| **`arial.ttf`** (`1.00 MB` TTF) | `62` 次 (`7,936 B`) | **`5` 次 (`640 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`12` 次 (`1,536 B`)** | **`99.75%`** |
-| **`SourceHanSerifCN-Regular.otf`** (`11.09 MB` CID-OTF) | `66` 次 (`8,448 B`) | **`18` 次 (`2,304 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | `1,192` 次 (`152.6 KB`)* | **`93.49%`** |
+| **`SourceHanSansCN-Regular.otf`** (`7.98 MB` CID-OTF) | `70` 次 (`8,960 B`) | **`20` 次 (`2,560 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`25` 次 (`3,200 B`)** | `57.74%` *（单趟轮廓缓存）* |
+| **`simhei.ttf`** (`9.29 MB` TTF) | `11` 次 (`1,408 B`) | **`9` 次 (`1,152 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`15` 次 (`1,920 B`)** | **`99.09%`** |
+| **`arial.ttf`** (`1.00 MB` TTF) | `62` 次 (`7,936 B`) | **`5` 次 (`640 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`12` 次 (`1,536 B`)** | **`96.19%`** |
+| **`SourceHanSansCN` / `simhei`（XIP 直读模式）** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **`0` 次 (`0 B`)** | **零缓存 XIP（页缓存 `0 B`）** |
 
-> *缓存架构工程洞察*：为什么采用 `20 × 128 B` 而非传统的 `10 × 256 B`？思源黑体复杂汉字单字会跨 `GlobalSubrs` 与 `LocalSubrs` 随机调用十余个仅 `8~25 B` 的微小子程序。在保持 `2,560 B` 总缓存载荷不变的前提下提升至 **20 路关联度**，使思源黑体 48 画 `龘` 的冷启动 SPI Flash 读取量从 `35,584 B` 骤降至 **`3,584 B`（下降 89.9%）**！而在重衬线 `SourceHanSerifCN`（`11.09 MB`，4,087 个子程序）中，常用字 `永` 完美驻留于 18 页缓存（热重绘 `0` 次 Flash I/O），仅 48 画极端字 `龘` 因单字跨页超过 20 路暴露出原生超大型 CFF 在串行 Flash 上的物理寻址离散瓶颈——这正是高通商业旗舰 **`GT-AtomType`** 通过共享几何部件紧凑局部寻址彻底根除的底层痛点。
+> *缓存架构工程洞察*：在 `v0.2.0` 中，`P4 → P3` 单趟紧凑轮廓缓存彻底消除了分带光栅化时的重复 Flash 页重读——思源黑体 48 画 `龘` 冷启动 SPI 读取进一步收敛至 **`25` 次 / `3,200 B`**（较无缓存多趟解析下降 **`-91%`**；因轮廓仅解析一次到 RAM，总缓存访问次数本身也大幅减少）。若字库位于片内或 QSPI XIP 内存映射空间，直接配置 `cfg.xip_base = font_ptr`（并可选开启 `-DGT_NANO_XIP_ONLY`）即可彻底省去 `20 × 128 B` 页缓存（页缓存 **`0 B`**，解锁 **`2 KB`** 纯 TTF XIP 极限档）。而在慢速串行 SPI Flash 上面对超大型原生 CFF 字库时，高通商业旗舰 **`GT-AtomType`** 通过共享几何部件紧凑局部寻址彻底根除跨表随机寻址瓶颈。
 
 ---
 
@@ -161,12 +200,15 @@ void ui_font_init_demo(void)
     /* Flash 中直接烧录未经转换的原版 SourceHanSansCN-Regular.otf */
     static const uint32_t k_otf_flash_addr = 0x00200000UL;
 
-    /* 2. 注入 8KB 静态池与字体数据源（支持 SPI 回调或 XIP gt_nano_mem_read_cb） */
+    /* 2. 注入静态工作池与字体数据源（0 malloc）
+     *    - 外挂 SPI Flash：配置 .read_fn 与 .io_user（纯 TTF 最低 3KB / 双引擎 4KB / 黄金 8KB）
+     *    - 内存映射 XIP  ：配置 .xip_base = flash_ptr 且 .read_fn = NULL（纯 TTF 最低仅 2KB！） */
     gt_nano_config_t cfg = {
         .work_buf               = s_font_workbuf,
-        .work_buf_size          = sizeof(s_font_workbuf), /* 8192 B（最低 4096 B 即可运行） */
-        .read_fn                = spi_nor_font_read,
+        .work_buf_size          = sizeof(s_font_workbuf), /* 8192 B（支持 2048 B XIP纯TTF / 3072 B SPI纯TTF / 4096 B 双引擎极限） */
+        .read_fn                = spi_nor_font_read,      /* 若使用 .xip_base 可置 NULL */
         .io_user                = (void *)&k_otf_flash_addr,
+        .xip_base               = NULL,                   /* 填入 XIP Flash 指针即开启 0B 页缓存直读模式 */
         .font_file_size         = 8540000UL,
         .small_cjk_gamma_enable = 1                       /* 开启 12~20px 轻量 CJK 小字号对比度增强 */
     };
@@ -217,7 +259,7 @@ GT-NanoType/
 └── SConscript                            # RT-Thread SCons 软件包构建脚本
 ```
 
-- **CMake（STM32 / Zephyr / 桌面 CI）**：`add_subdirectory(GT-NanoType)` 并链接 `gt_nanotype::gt_nanotype`。
+- **CMake（STM32 / Zephyr / 桌面 CI）**：`add_subdirectory(GT-NanoType)` 并链接 `gt_nanotype::gt_nanotype`；支持模块化裁剪选项 `-DGT_NANOTYPE_DISABLE_CFF=ON`、`-DGT_NANOTYPE_DISABLE_GLYF=ON`、`-DGT_NANOTYPE_XIP_ONLY=ON`。
 - **乐鑫 ESP-IDF（ESP32 / ESP32-S3 / ESP32-C3）**：直接放入工程 `components/GT-NanoType` 目录，`CMakeLists.txt` 与 `idf_component.yml` 自动完成组件注册。
 - **PlatformIO / Arduino**：加入 `lib_deps`，`library.json` 自动挂载头文件与源文件过滤规则。
 - **RT-Thread（SCons）**：通过根目录 `SConscript` 一键纳入构建组。
@@ -234,7 +276,7 @@ GT-NanoType/
 | **核心定位** | Linux / Android / 大内存 MPU 通用基准 | 现有 MCU 开源凑合方案（核心平替对象） | **宽松开源、零堆分配嵌入式微矢量 TTF/OTF 引擎** | **新一代基元结构复用商业矢量字库（极致省 Flash BOM + 合规交钥匙旗舰）** |
 | **字库格式与非压缩体积（ROM / Flash）** | 原生 TTF/OTF：<br>• GB2312 约 `4~6 MB`<br>• GBK 约 `8~15 MB+` | 原生 TTF/OTF（无法缩小）：<br>• GB2312 约 `4~6 MB`<br>• GBK 约 `8~15 MB+` | 直读原生 TTF/OTF（或用户子集化）：<br>• GB2312 约 `4~6 MB`<br>• GBK 约 `8~15 MB+` | **基元结构重构专属 `.bin`（较原生 TTF 暴降 ~10 倍）**：<br>• **GB2312 全集（6,763 汉字）零尾巴非压缩真 `.bin` 仅 `434,790 B`（约 `425 KB`）**<br>• **GBK 全集（21,000+ 汉字）非压缩仅 `~1 MB` 量级** *（手工 V1 基线 `947,537 B` ~ `1.2 MB`，V3 同级演进中）* |
 | **硬件 Flash 选型与单机 BOM 影响** | 需 eMMC / NAND / `16MB+` NOR 及大 DRAM | 全量中文迫使外挂 **`16MB SPI NOR Flash`**，BOM 成本高昂 | 适合已有大 Flash、西文或小字集场景；全量中文仍受限于原生 TTF 物理体积 | **直接将外挂 `16MB NOR` 砍至 `2MB / 4MB`，甚至省去外挂塞入 MCU 片内 Flash！单机净省 `1~3 元` 硬件 BOM** |
-| **运行时 SRAM 与内存分配模型** | 动态堆 `80~200 KB+`，强依赖 `malloc/free` | 动态堆 `25~50 KB` 峰值抖动，频繁 `malloc/free` 易致碎片死机 | **`8KB` 黄金静态内存池**（`5~10 KB` 可配，极限 `4 KB` 可跑）<br>**100% Zero-Malloc（零动态堆分配）** *（总固件 RAM 以目标硬件 `.map` 为准）* | **几 KB 级确定性静态 SRAM，100% Zero-Malloc** *（具体资源占用以目标 Cortex-M / RISC-V 硬件 `.map` 与实机测试为准）* |
+| **运行时 SRAM 与内存分配模型** | 动态堆 `80~200 KB+`，强依赖 `malloc/free` | 动态堆 `25~50 KB` 峰值抖动，频繁 `malloc/free` 易致碎片死机 | **`2KB`（纯TTF XIP）/ `3KB`（纯TTF SPI）/ `4KB`（双引擎极限）/ `8KB`（黄金推荐）**<br>**0 malloc / 0 浮点 / 0 `.bss`** *（总固件 RAM 以目标硬件 `.map` 为准）* | **几 KB 级确定性静态 SRAM，100% Zero-Malloc** *（具体资源占用以目标 Cortex-M / RISC-V 硬件 `.map` 与实机测试为准）* |
 | **曲线算法与格式兼容** | `.ttf` + `.otf` 全支持（代码/内存开销巨大） | 主打 `.ttf` 二次曲线；**弱支持或不支持原版 `.otf`（如思源黑体 CID-keyed CFF 三次曲线）** | **原生通吃 `.ttf`（二次曲线）+ `.otf`（含 CID-keyed CFF 三次曲线原版中文字体）** | **100% 源自目标商业正版 TTF/OTF 原厂轮廓重构**，共享原厂部件母版 + `8B` 刚性摆放组装 |
 | **慢速 SPI Flash I/O 与滚屏表现** | 需文件系统与大缓存配合，小 MCU 难承受 | 跨 `cmap/loca/glyf/hmtx` 离散随机读，慢速 SPI 滚屏易卡顿 | 逐行流式扫描线光栅化 + **`20×128B` SPI 页缓存 / 查表微缓存**，大幅收敛随机 I/O | **高频共享部件紧凑局部寻址 + `8B` 刚性组装**，彻底告别跨多表随机寻址灾难 *（帧率以目标硬件实测为准）* |
 | **字形视觉品质（`16px ~ 256px`）** | 成熟 Hinting 与抗锯齿 | 小字号汉字易发虚粘连，无 CJK 针对性调优 | 非零环绕灰度抗锯齿 + **轻量 CJK 小字号清晰度增强** | **`256px` 大字号曲线弯钩原厂级高保真 + `16px / 48px` 笔画均衡清晰锐利**（经高通 GQV 两层严苛视觉门控） |

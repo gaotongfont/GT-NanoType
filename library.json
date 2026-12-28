@@ -1,7 +1,7 @@
 {
   "name": "GT-NanoType",
-  "version": "0.1.0",
-  "description": "Deterministic Zero-Malloc TTF & OTF/CFF (CID-keyed CJK) Vector Font Engine in 4KB-8KB Static RAM with LVGL v8/v9 Drop-in Adapter.",
+  "version": "0.2.0",
+  "description": "Deterministic Zero-Malloc TTF & OTF/CFF (CID-keyed CJK) Vector Font Engine in 2KB-8KB Static RAM (SPI Flash & Zero-Cache XIP) with LVGL v8/v9 Drop-in Adapter.",
   "keywords": [
     "font",
     "truetype",

@@ -22,7 +22,7 @@ if(ESP_PLATFORM)
 endif()
 
 cmake_minimum_required(VERSION 3.13)
-project(gt_nanotype VERSION 0.1.0 LANGUAGES C)
+project(gt_nanotype VERSION 0.2.0 LANGUAGES C)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     set(GT_NANOTYPE_IS_TOPLEVEL ON)
@@ -32,6 +32,9 @@ endif()
 
 option(GT_NANOTYPE_BUILD_SHARED     "Build gt_nanotype as a shared library (.dll/.so)" OFF)
 option(GT_NANOTYPE_WITH_LVGL        "Include zero-malloc LVGL lv_font_t drop-in adapter" ON)
+option(GT_NANOTYPE_DISABLE_CFF      "Pure-TTF build: strip OpenType CFF/CID parser (~11.85-12.92 KiB ARM Flash)" OFF)
+option(GT_NANOTYPE_DISABLE_GLYF     "Pure-OTF build: strip TrueType glyf parser" OFF)
+option(GT_NANOTYPE_XIP_ONLY         "XIP-only build: strip 128B SPI page cache & unlock 2KB pure-TTF workspace" OFF)
 option(GT_NANOTYPE_BUILD_TESTS      "Build GT-NanoType pure C99 unit & I/O test suite" ${GT_NANOTYPE_IS_TOPLEVEL})
 option(GT_NANOTYPE_BUILD_BENCHMARKS "Build MCU board benchmark harness host self-test" ${GT_NANOTYPE_IS_TOPLEVEL})
 option(GT_NANOTYPE_BUILD_EXAMPLES   "Build dual-engine 1-line switch POC example" ${GT_NANOTYPE_IS_TOPLEVEL})
@@ -60,6 +63,16 @@ else()
 endif()
 
 add_library(gt_nanotype::gt_nanotype ALIAS gt_nanotype)
+
+if(GT_NANOTYPE_DISABLE_CFF)
+    target_compile_definitions(gt_nanotype PUBLIC GT_NANO_DISABLE_CFF)
+endif()
+if(GT_NANOTYPE_DISABLE_GLYF)
+    target_compile_definitions(gt_nanotype PUBLIC GT_NANO_DISABLE_GLYF)
+endif()
+if(GT_NANOTYPE_XIP_ONLY)
+    target_compile_definitions(gt_nanotype PUBLIC GT_NANO_XIP_ONLY)
+endif()
 
 set_target_properties(gt_nanotype PROPERTIES
     C_STANDARD 99

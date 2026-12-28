@@ -7,10 +7,47 @@
  *
  * Natively renders mega CJK OpenType fonts such as `SourceHanSansCN-Regular.otf`
  * and `SourceHanSerifCN-Regular.otf` (FDArray + FDSelect + GlobalSubrs + LocalSubrs)
- * directly over the 20x128B SPI Flash LRU Page Cache without heap allocations.
- * Hardened for ARMv6-M Cortex-M0 alignment & 0 signed-shift UB.
+ * directly over the SPI Flash Page Cache with:
+ * - Intra-page direct slice bytecode fetch (eliminates per-byte cache lookups)
+ * - Cached previous transformed 26.6 vertex (eliminates duplicate endpoint scaling)
+ * - Zero 64-bit soft division (`0 __aeabi_ldivmod`)
+ * - Zero-overhead stubs when `-DGT_NANO_DISABLE_CFF` is defined.
  */
 #include "gt_nanotype_internal.h"
+
+#if defined(GT_NANO_DISABLE_CFF)
+
+int gt_nano_cff_init(gt_nano_ctx_t *ctx)
+{
+    (void)ctx;
+    return GT_FONT_ERR_UNSUPPORTED;
+}
+
+int gt_nano_cff_get_charstring_span(gt_nano_ctx_t *ctx, uint32_t gid,
+                                    uint32_t *out_off, uint32_t *out_len)
+{
+    (void)ctx;
+    (void)gid;
+    (void)out_off;
+    (void)out_len;
+    return GT_FONT_ERR_UNSUPPORTED;
+}
+
+int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
+                           uint32_t gid,
+                           uint32_t cs_off,
+                           uint32_t cs_len,
+                           gt_outline_sink_t *sink)
+{
+    (void)ctx;
+    (void)gid;
+    (void)cs_off;
+    (void)cs_len;
+    (void)sink;
+    return GT_FONT_ERR_UNSUPPORTED;
+}
+
+#else /* !GT_NANO_DISABLE_CFF */
 
 static int16_t cff_calc_bias(uint32_t subr_count)
 {
@@ -139,7 +176,7 @@ static int parse_cff_dict(gt_nano_ctx_t *ctx,
 
     while (pos < end) {
         uint8_t b0 = 0u;
-        rc = gt_nano_read_u8(ctx, pos++, &b0);
+        rc = gt_nano_fast_u8(ctx, pos++, &b0);
         if (rc != GT_FONT_OK) return rc;
 
         if (b0 <= 21u) {
@@ -147,7 +184,7 @@ static int parse_cff_dict(gt_nano_ctx_t *ctx,
             if (b0 == 12u) {
                 uint8_t b1 = 0u;
                 if (pos >= end) return GT_FONT_ERR_FORMAT;
-                rc = gt_nano_read_u8(ctx, pos++, &b1);
+                rc = gt_nano_fast_u8(ctx, pos++, &b1);
                 if (rc != GT_FONT_OK) return rc;
                 op = (uint16_t)(1200u + b1);
             }
@@ -203,7 +240,7 @@ static int parse_cff_dict(gt_nano_ctx_t *ctx,
             for (;;) {
                 uint8_t nb = 0u;
                 if (pos >= end) return GT_FONT_ERR_FORMAT;
-                rc = gt_nano_read_u8(ctx, pos++, &nb);
+                rc = gt_nano_fast_u8(ctx, pos++, &nb);
                 if (rc != GT_FONT_OK) return rc;
                 if ((nb & 0xF0u) == 0xF0u || (nb & 0x0Fu) == 0x0Fu) break;
             }
@@ -213,13 +250,13 @@ static int parse_cff_dict(gt_nano_ctx_t *ctx,
         } else if (b0 >= 247u && b0 <= 250u) {
             uint8_t b1 = 0u;
             if (pos >= end) return GT_FONT_ERR_FORMAT;
-            rc = gt_nano_read_u8(ctx, pos++, &b1);
+            rc = gt_nano_fast_u8(ctx, pos++, &b1);
             if (rc != GT_FONT_OK) return rc;
             if (argc < 16u) args[argc++] = ((int32_t)b0 - 247) * 256 + (int32_t)b1 + 108;
         } else if (b0 >= 251u && b0 <= 254u) {
             uint8_t b1 = 0u;
             if (pos >= end) return GT_FONT_ERR_FORMAT;
-            rc = gt_nano_read_u8(ctx, pos++, &b1);
+            rc = gt_nano_fast_u8(ctx, pos++, &b1);
             if (rc != GT_FONT_OK) return rc;
             if (argc < 16u) args[argc++] = -((int32_t)b0 - 251) * 256 - (int32_t)b1 - 108;
         }
@@ -351,29 +388,29 @@ int gt_nano_cff_get_charstring_span(gt_nano_ctx_t *ctx, uint32_t gid,
 static int lookup_cid_fd_index(gt_nano_ctx_t *ctx, uint32_t gid, uint8_t *out_fd)
 {
     uint8_t fmt = 0xFFu;
-    int rc = gt_nano_read_u8(ctx, ctx->cff_fdselect_off, &fmt);
+    int rc = gt_nano_fast_u8(ctx, ctx->cff_fdselect_off, &fmt);
     if (rc != GT_FONT_OK) return rc;
 
     if (fmt == 0u) {
-        return gt_nano_read_u8(ctx, ctx->cff_fdselect_off + 1u + gid, out_fd);
+        return gt_nano_fast_u8(ctx, ctx->cff_fdselect_off + 1u + gid, out_fd);
     } else if (fmt == 3u) {
         uint16_t n_ranges = 0u;
         uint32_t base = ctx->cff_fdselect_off + 3u;
         uint32_t lo = 0u, hi;
 
-        rc = gt_nano_read_be16(ctx, ctx->cff_fdselect_off + 1u, &n_ranges);
+        rc = gt_nano_fast_be16(ctx, ctx->cff_fdselect_off + 1u, &n_ranges);
         if (rc != GT_FONT_OK || n_ranges == 0u) return GT_FONT_ERR_FORMAT;
         hi = (uint32_t)n_ranges - 1u;
 
         while (lo < hi) {
             uint32_t mid = (lo + hi + 1u) >> 1;
             uint16_t first_gid = 0u;
-            rc = gt_nano_read_be16(ctx, base + mid * 3u, &first_gid);
+            rc = gt_nano_fast_be16(ctx, base + mid * 3u, &first_gid);
             if (rc != GT_FONT_OK) return rc;
             if ((uint32_t)first_gid <= gid) lo = mid;
             else hi = mid - 1u;
         }
-        return gt_nano_read_u8(ctx, base + lo * 3u + 2u, out_fd);
+        return gt_nano_fast_u8(ctx, base + lo * 3u + 2u, out_fd);
     } else if (fmt == 4u) {
         uint32_t n_ranges = 0u;
         uint32_t base = ctx->cff_fdselect_off + 5u;
@@ -392,7 +429,7 @@ static int lookup_cid_fd_index(gt_nano_ctx_t *ctx, uint32_t gid, uint8_t *out_fd
             if (first_gid <= gid) lo = mid;
             else hi = mid - 1u;
         }
-        rc = gt_nano_read_be16(ctx, base + lo * 6u + 4u, &fd16);
+        rc = gt_nano_fast_be16(ctx, base + lo * 6u + 4u, &fd16);
         if (rc != GT_FONT_OK) return rc;
         *out_fd = (uint8_t)fd16;
         return GT_FONT_OK;
@@ -414,6 +451,9 @@ static int resolve_glyph_fd(gt_nano_ctx_t *ctx, uint32_t gid,
     if (!ctx->is_cid_cff) {
         *out_fd = &ctx->cff_noncid_fd;
         return GT_FONT_OK;
+    }
+    if (!ctx->cff_fd_lru || ctx->mem.cff_fd_lru_count == 0u) {
+        return GT_FONT_ERR_UNSUPPORTED;
     }
 
     rc = lookup_cid_fd_index(ctx, gid, &fd_idx);
@@ -485,17 +525,13 @@ static void vm_drop_bottom_arg(gt_cff_vm_t *vm)
 
 static int vm_close_subpath(gt_nano_ctx_t *ctx,
                             gt_cff_vm_t *vm,
-                            const gt_affine2d_t *xfm,
                             gt_outline_sink_t *sink)
 {
     int rc = GT_FONT_OK;
     if (vm->path_open) {
         if (vm->cur_x_fp16 != vm->first_x_fp16 ||
             vm->cur_y_fp16 != vm->first_y_fp16) {
-            rc = gt_nano_sink_line(
-                ctx, sink,
-                gt_nano_transform_pt(sink, xfm, vm->cur_x_fp16, vm->cur_y_fp16),
-                gt_nano_transform_pt(sink, xfm, vm->first_x_fp16, vm->first_y_fp16));
+            rc = gt_nano_sink_line(ctx, sink, vm->cur_pt, vm->first_pt);
         }
         vm->path_open = 0u;
     }
@@ -504,46 +540,73 @@ static int vm_close_subpath(gt_nano_ctx_t *ctx,
 
 static int vm_line_to_rel(gt_nano_ctx_t *ctx,
                           gt_cff_vm_t *vm,
-                          const gt_affine2d_t *xfm,
                           gt_outline_sink_t *sink,
                           int32_t dx_fp16,
                           int32_t dy_fp16)
 {
-    int32_t nx = vm->cur_x_fp16 + dx_fp16;
-    int32_t ny = vm->cur_y_fp16 + dy_fp16;
-    int rc = gt_nano_sink_line(
-        ctx, sink,
-        gt_nano_transform_pt(sink, xfm, vm->cur_x_fp16, vm->cur_y_fp16),
-        gt_nano_transform_pt(sink, xfm, nx, ny));
+    int32_t     nx      = vm->cur_x_fp16 + dx_fp16;
+    int32_t     ny      = vm->cur_y_fp16 + dy_fp16;
+    gt_pt26_6_t next_pt = gt_nano_transform_pt_identity(sink, nx, ny);
+    int         rc      = gt_nano_sink_line(ctx, sink, vm->cur_pt, next_pt);
     vm->cur_x_fp16 = nx;
     vm->cur_y_fp16 = ny;
+    vm->cur_pt     = next_pt;
     return rc;
 }
 
 static int vm_cubic_to_rel(gt_nano_ctx_t *ctx,
                            gt_cff_vm_t *vm,
-                           const gt_affine2d_t *xfm,
                            gt_outline_sink_t *sink,
                            int32_t dx1, int32_t dy1,
                            int32_t dx2, int32_t dy2,
                            int32_t dx3, int32_t dy3)
 {
-    int32_t x1 = vm->cur_x_fp16 + dx1;
-    int32_t y1 = vm->cur_y_fp16 + dy1;
-    int32_t x2 = x1 + dx2;
-    int32_t y2 = y1 + dy2;
-    int32_t x3 = x2 + dx3;
-    int32_t y3 = y2 + dy3;
-    int rc = gt_nano_sink_cubic(
-        ctx, sink,
-        gt_nano_transform_pt(sink, xfm, vm->cur_x_fp16, vm->cur_y_fp16),
-        gt_nano_transform_pt(sink, xfm, x1, y1),
-        gt_nano_transform_pt(sink, xfm, x2, y2),
-        gt_nano_transform_pt(sink, xfm, x3, y3));
+    int32_t     x1 = vm->cur_x_fp16 + dx1;
+    int32_t     y1 = vm->cur_y_fp16 + dy1;
+    int32_t     x2 = x1 + dx2;
+    int32_t     y2 = y1 + dy2;
+    int32_t     x3 = x2 + dx3;
+    int32_t     y3 = y2 + dy3;
+    gt_pt26_6_t p1 = gt_nano_transform_pt_identity(sink, x1, y1);
+    gt_pt26_6_t p2 = gt_nano_transform_pt_identity(sink, x2, y2);
+    gt_pt26_6_t p3 = gt_nano_transform_pt_identity(sink, x3, y3);
+    int         rc = gt_nano_sink_cubic(ctx, sink, vm->cur_pt, p1, p2, p3);
     vm->cur_x_fp16 = x3;
     vm->cur_y_fp16 = y3;
+    vm->cur_pt     = p3;
     return rc;
 }
+
+static int32_t cff_div_fp16(int32_t num_fp16, int32_t den_fp16)
+{
+    uint32_t u_den;
+    uint64_t u_num;
+    uint64_t q;
+    int      neg;
+
+    if (den_fp16 == 0) return 0;
+    neg   = ((num_fp16 ^ den_fp16) < 0);
+    u_num = (num_fp16 < 0) ? ((uint64_t)(-(int64_t)num_fp16) << 16)
+                           : ((uint64_t)num_fp16 << 16);
+    u_den = (den_fp16 < 0) ? (uint32_t)(-(int64_t)den_fp16)
+                           : (uint32_t)den_fp16;
+    q = gt_u64_div_u32(u_num, u_den);
+    return neg ? -(int32_t)q : (int32_t)q;
+}
+
+/* Fetch 1 byte from active intra-page CharString slice or refresh slice */
+#define CFF_FETCH_U8(dst_u8)                                                    \
+    do {                                                                        \
+        if (pc >= cs_win_end) {                                                 \
+            uint32_t _av = 0u;                                                  \
+            cs_ptr = gt_nano_peek_page(ctx, pc, &_av, NULL);                    \
+            if (!cs_ptr || _av == 0u) return GT_FONT_ERR_IO;                    \
+            cs_win_end = pc + _av;                                              \
+            if (cs_win_end > pc_end) cs_win_end = pc_end;                       \
+        }                                                                       \
+        (dst_u8) = *cs_ptr++;                                                   \
+        pc++;                                                                   \
+    } while (0)
 
 int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                            uint32_t gid,
@@ -552,19 +615,17 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                            gt_outline_sink_t *sink)
 {
     const gt_cff_fd_cache_t *fd = NULL;
-    gt_cff_vm_t  *vm = ctx->cff_vm;
-    gt_affine2d_t id_xfm;
-    uint32_t      pc, pc_end;
-    int           rc;
+    gt_cff_vm_t   *vm = ctx->cff_vm;
+    const uint8_t *cs_ptr     = NULL;
+    uint32_t       cs_win_end = 0u;
+    uint32_t       pc, pc_end;
+    int            rc;
 
     if (cs_len == 0u) return GT_FONT_OK;
+    if (!vm) return GT_FONT_ERR_UNSUPPORTED;
 
     rc = resolve_glyph_fd(ctx, gid, &fd);
     if (rc != GT_FONT_OK) return rc;
-
-    id_xfm.m00 = 0x10000; id_xfm.m01 = 0;
-    id_xfm.m10 = 0;       id_xfm.m11 = 0x10000;
-    id_xfm.dx  = 0;       id_xfm.dy  = 0;
 
     vm->op_count     = 0u;
     vm->call_depth   = 0u;
@@ -575,6 +636,8 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
     vm->cur_y_fp16   = 0;
     vm->first_x_fp16 = 0;
     vm->first_y_fp16 = 0;
+    vm->cur_pt       = gt_nano_transform_pt_identity(sink, 0, 0);
+    vm->first_pt     = vm->cur_pt;
 
     pc     = cs_off;
     pc_end = cs_off + cs_len;
@@ -584,28 +647,17 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
 
         while (pc >= pc_end) {
             if (vm->call_depth == 0u) {
-                return vm_close_subpath(ctx, vm, &id_xfm, sink);
+                return vm_close_subpath(ctx, vm, sink);
             }
             vm->call_depth--;
-            pc     = vm->call_stack[vm->call_depth].cur_off;
-            pc_end = vm->call_stack[vm->call_depth].end_off;
+            pc         = vm->call_stack[vm->call_depth].cur_off;
+            pc_end     = vm->call_stack[vm->call_depth].end_off;
+            cs_win_end = 0u;
         }
 
-        rc = gt_nano_read_u8(ctx, pc++, &b0);
-        if (rc != GT_FONT_OK) return rc;
+        CFF_FETCH_U8(b0);
 
-        /* --- Number Operands (pushed as 16.16 fixed-point without signed-shift UB) --- */
-        if (b0 == 28u) {
-            uint8_t b[2];
-            if (pc + 2u > pc_end || vm->op_count >= GT_NANO_CFF_MAX_OPS) {
-                return GT_FONT_ERR_FORMAT;
-            }
-            rc = gt_nano_read_bytes(ctx, pc, b, 2u);
-            if (rc != GT_FONT_OK) return rc;
-            pc += 2u;
-            vm->op_stack[vm->op_count++] = gt_shl32((int32_t)gt_bes16(b), 16u);
-            continue;
-        }
+        /* --- Number Operands (pushed as 16.16 fixed-point) --- */
         if (b0 >= 32u && b0 <= 246u) {
             if (vm->op_count >= GT_NANO_CFF_MAX_OPS) return GT_FONT_ERR_FORMAT;
             vm->op_stack[vm->op_count++] = gt_shl32((int32_t)b0 - 139, 16u);
@@ -616,8 +668,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
             if (pc >= pc_end || vm->op_count >= GT_NANO_CFF_MAX_OPS) {
                 return GT_FONT_ERR_FORMAT;
             }
-            rc = gt_nano_read_u8(ctx, pc++, &b1);
-            if (rc != GT_FONT_OK) return rc;
+            CFF_FETCH_U8(b1);
             vm->op_stack[vm->op_count++] = gt_shl32(((int32_t)b0 - 247) * 256 + (int32_t)b1 + 108, 16u);
             continue;
         }
@@ -626,20 +677,44 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
             if (pc >= pc_end || vm->op_count >= GT_NANO_CFF_MAX_OPS) {
                 return GT_FONT_ERR_FORMAT;
             }
-            rc = gt_nano_read_u8(ctx, pc++, &b1);
-            if (rc != GT_FONT_OK) return rc;
+            CFF_FETCH_U8(b1);
             vm->op_stack[vm->op_count++] = gt_shl32(-((int32_t)b0 - 251) * 256 - (int32_t)b1 - 108, 16u);
             continue;
         }
+        if (b0 == 28u) {
+            if (pc + 2u > pc_end || vm->op_count >= GT_NANO_CFF_MAX_OPS) {
+                return GT_FONT_ERR_FORMAT;
+            }
+            if (pc + 2u <= cs_win_end) {
+                vm->op_stack[vm->op_count++] = gt_shl32((int32_t)gt_bes16(cs_ptr), 16u);
+                cs_ptr += 2;
+                pc     += 2u;
+            } else {
+                uint8_t b[2];
+                rc = gt_nano_read_bytes(ctx, pc, b, 2u);
+                if (rc != GT_FONT_OK) return rc;
+                pc += 2u;
+                cs_win_end = 0u;
+                vm->op_stack[vm->op_count++] = gt_shl32((int32_t)gt_bes16(b), 16u);
+            }
+            continue;
+        }
         if (b0 == 255u) {
-            uint8_t b[4];
             if (pc + 4u > pc_end || vm->op_count >= GT_NANO_CFF_MAX_OPS) {
                 return GT_FONT_ERR_FORMAT;
             }
-            rc = gt_nano_read_bytes(ctx, pc, b, 4u);
-            if (rc != GT_FONT_OK) return rc;
-            pc += 4u;
-            vm->op_stack[vm->op_count++] = gt_bes32(b);
+            if (pc + 4u <= cs_win_end) {
+                vm->op_stack[vm->op_count++] = gt_bes32(cs_ptr);
+                cs_ptr += 4;
+                pc     += 4u;
+            } else {
+                uint8_t b[4];
+                rc = gt_nano_read_bytes(ctx, pc, b, 4u);
+                if (rc != GT_FONT_OK) return rc;
+                pc += 4u;
+                cs_win_end = 0u;
+                vm->op_stack[vm->op_count++] = gt_bes32(b);
+            }
             continue;
         }
 
@@ -667,10 +742,17 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 vm->stem_count = (uint16_t)(vm->stem_count + (vm->op_count >> 1));
                 vm->op_count = 0u;
             }
+            /* Skip `(stem_count + 7) >> 3` mask bytes */
             {
                 uint32_t mask_bytes = ((uint32_t)vm->stem_count + 7u) >> 3;
                 if (pc + mask_bytes > pc_end) return GT_FONT_ERR_FORMAT;
-                pc += mask_bytes;
+                if (pc + mask_bytes <= cs_win_end) {
+                    cs_ptr += mask_bytes;
+                    pc     += mask_bytes;
+                } else {
+                    pc += mask_bytes;
+                    cs_win_end = 0u;
+                }
             }
             break;
 
@@ -680,12 +762,14 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 vm->width_parsed = 1u;
             }
             if (vm->op_count < 2u) return GT_FONT_ERR_FORMAT;
-            rc = vm_close_subpath(ctx, vm, &id_xfm, sink);
+            rc = vm_close_subpath(ctx, vm, sink);
             if (rc != GT_FONT_OK) return rc;
             vm->cur_x_fp16  += vm->op_stack[0];
             vm->cur_y_fp16  += vm->op_stack[1];
             vm->first_x_fp16 = vm->cur_x_fp16;
             vm->first_y_fp16 = vm->cur_y_fp16;
+            vm->cur_pt       = gt_nano_transform_pt_identity(sink, vm->cur_x_fp16, vm->cur_y_fp16);
+            vm->first_pt     = vm->cur_pt;
             vm->path_open    = 1u;
             vm->op_count     = 0u;
             break;
@@ -696,11 +780,13 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 vm->width_parsed = 1u;
             }
             if (vm->op_count < 1u) return GT_FONT_ERR_FORMAT;
-            rc = vm_close_subpath(ctx, vm, &id_xfm, sink);
+            rc = vm_close_subpath(ctx, vm, sink);
             if (rc != GT_FONT_OK) return rc;
             vm->cur_x_fp16  += vm->op_stack[0];
             vm->first_x_fp16 = vm->cur_x_fp16;
             vm->first_y_fp16 = vm->cur_y_fp16;
+            vm->cur_pt       = gt_nano_transform_pt_identity(sink, vm->cur_x_fp16, vm->cur_y_fp16);
+            vm->first_pt     = vm->cur_pt;
             vm->path_open    = 1u;
             vm->op_count     = 0u;
             break;
@@ -711,11 +797,13 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 vm->width_parsed = 1u;
             }
             if (vm->op_count < 1u) return GT_FONT_ERR_FORMAT;
-            rc = vm_close_subpath(ctx, vm, &id_xfm, sink);
+            rc = vm_close_subpath(ctx, vm, sink);
             if (rc != GT_FONT_OK) return rc;
             vm->cur_y_fp16  += vm->op_stack[0];
             vm->first_x_fp16 = vm->cur_x_fp16;
             vm->first_y_fp16 = vm->cur_y_fp16;
+            vm->cur_pt       = gt_nano_transform_pt_identity(sink, vm->cur_x_fp16, vm->cur_y_fp16);
+            vm->first_pt     = vm->cur_pt;
             vm->path_open    = 1u;
             vm->op_count     = 0u;
             break;
@@ -724,7 +812,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
             {
                 uint16_t i;
                 for (i = 0u; i + 1u < vm->op_count; i = (uint16_t)(i + 2u)) {
-                    rc = vm_line_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_line_to_rel(ctx, vm, sink,
                                         vm->op_stack[i], vm->op_stack[i + 1u]);
                     if (rc != GT_FONT_OK) return rc;
                 }
@@ -738,7 +826,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 uint16_t i;
                 int horiz = (b0 == 6u);
                 for (i = 0u; i < vm->op_count; i++) {
-                    rc = vm_line_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_line_to_rel(ctx, vm, sink,
                                         horiz ? vm->op_stack[i] : 0,
                                         horiz ? 0 : vm->op_stack[i]);
                     if (rc != GT_FONT_OK) return rc;
@@ -752,7 +840,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
             {
                 uint16_t i;
                 for (i = 0u; i + 5u < vm->op_count; i = (uint16_t)(i + 6u)) {
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          vm->op_stack[i],      vm->op_stack[i + 1u],
                                          vm->op_stack[i + 2u], vm->op_stack[i + 3u],
                                          vm->op_stack[i + 4u], vm->op_stack[i + 5u]);
@@ -767,13 +855,13 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 uint16_t i = 0u;
                 if (vm->op_count < 8u) return GT_FONT_ERR_FORMAT;
                 for (; i + 7u < vm->op_count; i = (uint16_t)(i + 6u)) {
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          vm->op_stack[i],      vm->op_stack[i + 1u],
                                          vm->op_stack[i + 2u], vm->op_stack[i + 3u],
                                          vm->op_stack[i + 4u], vm->op_stack[i + 5u]);
                     if (rc != GT_FONT_OK) return rc;
                 }
-                rc = vm_line_to_rel(ctx, vm, &id_xfm, sink,
+                rc = vm_line_to_rel(ctx, vm, sink,
                                     vm->op_stack[i], vm->op_stack[i + 1u]);
                 if (rc != GT_FONT_OK) return rc;
                 vm->op_count = 0u;
@@ -785,11 +873,11 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 uint16_t i = 0u;
                 if (vm->op_count < 8u) return GT_FONT_ERR_FORMAT;
                 for (; i + 7u < vm->op_count; i = (uint16_t)(i + 2u)) {
-                    rc = vm_line_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_line_to_rel(ctx, vm, sink,
                                         vm->op_stack[i], vm->op_stack[i + 1u]);
                     if (rc != GT_FONT_OK) return rc;
                 }
-                rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                rc = vm_cubic_to_rel(ctx, vm, sink,
                                      vm->op_stack[i],      vm->op_stack[i + 1u],
                                      vm->op_stack[i + 2u], vm->op_stack[i + 3u],
                                      vm->op_stack[i + 4u], vm->op_stack[i + 5u]);
@@ -800,14 +888,14 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
 
         case 26u: /* vvcurveto */
             {
-                uint16_t i = 0u;
-                int32_t dx1 = 0;
+                uint16_t i   = 0u;
+                int32_t  dx1 = 0;
                 if (vm->op_count & 1u) {
                     dx1 = vm->op_stack[0];
                     i   = 1u;
                 }
                 for (; i + 3u < vm->op_count; i = (uint16_t)(i + 4u)) {
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          dx1,                  vm->op_stack[i],
                                          vm->op_stack[i + 1u], vm->op_stack[i + 2u],
                                          0,                    vm->op_stack[i + 3u]);
@@ -820,14 +908,14 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
 
         case 27u: /* hhcurveto */
             {
-                uint16_t i = 0u;
-                int32_t dy1 = 0;
+                uint16_t i   = 0u;
+                int32_t  dy1 = 0;
                 if (vm->op_count & 1u) {
                     dy1 = vm->op_stack[0];
                     i   = 1u;
                 }
                 for (; i + 3u < vm->op_count; i = (uint16_t)(i + 4u)) {
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          vm->op_stack[i],      dy1,
                                          vm->op_stack[i + 1u], vm->op_stack[i + 2u],
                                          vm->op_stack[i + 3u], 0);
@@ -844,15 +932,15 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 uint16_t i = 0u;
                 int horiz = (b0 == 31u);
                 while (i + 3u < vm->op_count) {
-                    int has_extra = (i + 5u == vm->op_count);
-                    int32_t extra = has_extra ? vm->op_stack[i + 4u] : 0;
+                    int     has_extra = (i + 5u == vm->op_count);
+                    int32_t extra     = has_extra ? vm->op_stack[i + 4u] : 0;
                     if (horiz) {
-                        rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                        rc = vm_cubic_to_rel(ctx, vm, sink,
                                              vm->op_stack[i],      0,
                                              vm->op_stack[i + 1u], vm->op_stack[i + 2u],
                                              extra,                vm->op_stack[i + 3u]);
                     } else {
-                        rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                        rc = vm_cubic_to_rel(ctx, vm, sink,
                                              0,                    vm->op_stack[i],
                                              vm->op_stack[i + 1u], vm->op_stack[i + 2u],
                                              vm->op_stack[i + 3u], extra);
@@ -874,7 +962,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 if (vm->call_depth >= ctx->mem.max_cff_subr_depth) {
                     return GT_FONT_ERR_STACK_OVERFLOW;
                 }
-                biased_subr = gt_sar_floor(vm->op_stack[--vm->op_count], 16u);
+                biased_subr = vm->op_stack[--vm->op_count] >> 16;
 
                 if (b0 == 10u) {
                     rc = get_local_subr_span(ctx, fd, biased_subr, &subr_off, &subr_len);
@@ -894,41 +982,42 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 if (vm->call_depth > ctx->peak_subr_depth) {
                     ctx->peak_subr_depth = vm->call_depth;
                 }
-                pc     = subr_off;
-                pc_end = subr_off + subr_len;
+                pc         = subr_off;
+                pc_end     = subr_off + subr_len;
+                cs_win_end = 0u;
             }
             break;
 
         case 11u: /* return */
             if (vm->call_depth == 0u) return GT_FONT_ERR_FORMAT;
             vm->call_depth--;
-            pc     = vm->call_stack[vm->call_depth].cur_off;
-            pc_end = vm->call_stack[vm->call_depth].end_off;
+            pc         = vm->call_stack[vm->call_depth].cur_off;
+            pc_end     = vm->call_stack[vm->call_depth].end_off;
+            cs_win_end = 0u;
             break;
 
         case 14u: /* endchar */
             vm->width_parsed = 1u;
             vm->op_count     = 0u;
-            return vm_close_subpath(ctx, vm, &id_xfm, sink);
+            return vm_close_subpath(ctx, vm, sink);
 
         case 12u: /* Two-byte escape operators (flex + arithmetic) */
             {
                 uint8_t b1 = 0u;
                 if (pc >= pc_end) return GT_FONT_ERR_FORMAT;
-                rc = gt_nano_read_u8(ctx, pc++, &b1);
-                if (rc != GT_FONT_OK) return rc;
+                CFF_FETCH_U8(b1);
 
                 switch (b1) {
                 case 34u: /* hflex */
                     if (vm->op_count < 7u) return GT_FONT_ERR_FORMAT;
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          vm->op_stack[0], 0,
                                          vm->op_stack[1], vm->op_stack[2],
                                          vm->op_stack[3], 0);
                     if (rc != GT_FONT_OK) return rc;
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          vm->op_stack[4], 0,
-                                         vm->op_stack[5], (int32_t)(0u - (uint32_t)vm->op_stack[2]),
+                                         vm->op_stack[5], -vm->op_stack[2],
                                          vm->op_stack[6], 0);
                     if (rc != GT_FONT_OK) return rc;
                     vm->op_count = 0u;
@@ -936,12 +1025,12 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
 
                 case 35u: /* flex */
                     if (vm->op_count < 13u) return GT_FONT_ERR_FORMAT;
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          vm->op_stack[0], vm->op_stack[1],
                                          vm->op_stack[2], vm->op_stack[3],
                                          vm->op_stack[4], vm->op_stack[5]);
                     if (rc != GT_FONT_OK) return rc;
-                    rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                    rc = vm_cubic_to_rel(ctx, vm, sink,
                                          vm->op_stack[6],  vm->op_stack[7],
                                          vm->op_stack[8],  vm->op_stack[9],
                                          vm->op_stack[10], vm->op_stack[11]);
@@ -952,14 +1041,13 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                 case 36u: /* hflex1 */
                     if (vm->op_count < 9u) return GT_FONT_ERR_FORMAT;
                     {
-                        int32_t dy_sum = vm->op_stack[1] + vm->op_stack[3] + vm->op_stack[7];
-                        int32_t dy6    = (int32_t)(0u - (uint32_t)dy_sum);
-                        rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                        int32_t dy6 = -(vm->op_stack[1] + vm->op_stack[3] + vm->op_stack[7]);
+                        rc = vm_cubic_to_rel(ctx, vm, sink,
                                              vm->op_stack[0], vm->op_stack[1],
                                              vm->op_stack[2], vm->op_stack[3],
                                              vm->op_stack[4], 0);
                         if (rc != GT_FONT_OK) return rc;
-                        rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                        rc = vm_cubic_to_rel(ctx, vm, sink,
                                              vm->op_stack[5], 0,
                                              vm->op_stack[6], vm->op_stack[7],
                                              vm->op_stack[8], dy6);
@@ -978,17 +1066,17 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                         int32_t dx6, dy6;
                         if (gt_abs32(dx) > gt_abs32(dy)) {
                             dx6 = vm->op_stack[10];
-                            dy6 = (int32_t)(0u - (uint32_t)dy);
+                            dy6 = -dy;
                         } else {
-                            dx6 = (int32_t)(0u - (uint32_t)dx);
+                            dx6 = -dx;
                             dy6 = vm->op_stack[10];
                         }
-                        rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                        rc = vm_cubic_to_rel(ctx, vm, sink,
                                              vm->op_stack[0], vm->op_stack[1],
                                              vm->op_stack[2], vm->op_stack[3],
                                              vm->op_stack[4], vm->op_stack[5]);
                         if (rc != GT_FONT_OK) return rc;
-                        rc = vm_cubic_to_rel(ctx, vm, &id_xfm, sink,
+                        rc = vm_cubic_to_rel(ctx, vm, sink,
                                              vm->op_stack[6], vm->op_stack[7],
                                              vm->op_stack[8], vm->op_stack[9],
                                              dx6, dy6);
@@ -1015,18 +1103,17 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                         vm->op_count--;
                     }
                     break;
-                case 12u: /* div */
+                case 12u: /* div (zero libgcc __aeabi_ldivmod!) */
                     if (vm->op_count >= 2u) {
-                        int32_t den = vm->op_stack[vm->op_count - 1u];
-                        int64_t num = (int64_t)vm->op_stack[vm->op_count - 2u] * 65536LL;
-                        vm->op_stack[vm->op_count - 2u] = (den != 0) ? (int32_t)(num / den) : 0;
+                        vm->op_stack[vm->op_count - 2u] =
+                            cff_div_fp16(vm->op_stack[vm->op_count - 2u],
+                                         vm->op_stack[vm->op_count - 1u]);
                         vm->op_count--;
                     }
                     break;
                 case 14u: /* neg */
                     if (vm->op_count >= 1u) {
-                        uint32_t uv = (uint32_t)vm->op_stack[vm->op_count - 1u];
-                        vm->op_stack[vm->op_count - 1u] = (int32_t)(0u - uv);
+                        vm->op_stack[vm->op_count - 1u] = -vm->op_stack[vm->op_count - 1u];
                     }
                     break;
                 case 15u: /* eq */
@@ -1041,7 +1128,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                     break;
                 case 20u: /* put */
                     if (vm->op_count >= 2u) {
-                        int32_t idx = gt_sar_floor(vm->op_stack[vm->op_count - 1u], 16u);
+                        int32_t idx = vm->op_stack[vm->op_count - 1u] >> 16;
                         int32_t val = vm->op_stack[vm->op_count - 2u];
                         if (idx >= 0 && idx < (int32_t)vm->transient_cap) {
                             vm->transient[idx] = val;
@@ -1051,7 +1138,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                     break;
                 case 21u: /* get */
                     if (vm->op_count >= 1u) {
-                        int32_t idx = gt_sar_floor(vm->op_stack[vm->op_count - 1u], 16u);
+                        int32_t idx = vm->op_stack[vm->op_count - 1u] >> 16;
                         vm->op_stack[vm->op_count - 1u] =
                             (idx >= 0 && idx < (int32_t)vm->transient_cap) ? vm->transient[idx] : 0;
                     }
@@ -1070,7 +1157,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                     if (vm->op_count >= 2u) {
                         int64_t p = (int64_t)vm->op_stack[vm->op_count - 2u] *
                                     (int64_t)vm->op_stack[vm->op_count - 1u];
-                        vm->op_stack[vm->op_count - 2u] = gt_sar64_floor(p, 16u);
+                        vm->op_stack[vm->op_count - 2u] = (int32_t)(p >> 16);
                         vm->op_count--;
                     }
                     break;
@@ -1089,7 +1176,7 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
                     break;
                 case 29u: /* index */
                     if (vm->op_count >= 1u) {
-                        int32_t k = gt_sar_floor(vm->op_stack[vm->op_count - 1u], 16u);
+                        int32_t k = vm->op_stack[vm->op_count - 1u] >> 16;
                         if (k < 0) k = 0;
                         if (k + 2 <= (int32_t)vm->op_count) {
                             vm->op_stack[vm->op_count - 1u] =
@@ -1105,9 +1192,12 @@ int gt_nano_cff_emit_glyph(gt_nano_ctx_t *ctx,
             break;
 
         default:
-            /* Unknown or deprecated single-byte operator -> clear stack safely */
             vm->op_count = 0u;
             break;
         }
     }
 }
+
+#undef CFF_FETCH_U8
+
+#endif /* !GT_NANO_DISABLE_CFF */

@@ -3,21 +3,25 @@
  * Copyright 2026 Genitop (高通字库)
  *
  * gt_nanotype_raster.c
- * Zero-Malloc Non-Zero Winding Multi-Row Band Streaming Scanline Rasterizer
+ * Zero-Malloc, Zero-64Bit-SoftDiv Non-Zero Winding Streaming Scanline Rasterizer
+ * with Single-Pass Compact 26.6 Contour Chain Caching (`P4 -> P3` Relocation).
  *
- * Features:
- * - Zero whole-glyph flattened point list (streams lines, quadratic & cubic Beziers
- *   directly into active subrow intersection bins with Y-interval early rejection).
- * - Iterative de Casteljau Bezier subdivision in fixed `work_buf` stack (0 C recursion).
- * - Direction-packed 32-bit crossings (`(x64 * 2) + dir_bit`) implementing true
- *   Non-Zero Winding rule at 0 extra RAM cost (prevents white holes on overlapping
- *   TTF/OTF strokes).
- * - 3-Tier dynamic subrow batching (multi-row fast band -> 1-row standard -> 1-subrow
- *   fallback) + horizontal strip tiling -> never overflows even on 48-stroke `龘`
- *   in 4KB extreme workspace!
- * - ROM-resident small-CJK (12~20px) Gamma ~1.45 contrast enhancement LUT (0 RAM).
+ * Key embedded innovations:
+ * 1. `GT_SINK_BBOX_AND_CACHE`: Pass 0 tight curve bbox scan simultaneously captures
+ *    flattened 26.6 segments as compact connected delta chains into idle Partition 4,
+ *    then relocates into `[Partition 3 + Partition 4 front]` -> cuts 13..43 `glyf/CFF`
+ *    Flash parse & Bezier subdivision passes down to 1 pass (with automatic lossless
+ *    streaming fallback if an ultra-large glyph exceeds cache capacity)!
+ * 2. Zero 64-bit soft division (`0 __aeabi_ldivmod` on 32-bit ARM Cortex-M):
+ *    - 32-bit hardware `SDIV` exact coordinate scaling
+ *    - `O(1)` subrow range shift + zero-div vertical edge fast-path + 32-bit `SDIV` step
+ *    - Split partial/interior full-pixel Non-Zero Winding span accumulation
+ *    - Power-of-two shift coverage normalization in `pack_and_emit_strip`.
+ * 3. ROM-resident small-CJK (12..20px) Gamma ~1.45 contrast enhancement LUT (0 B RAM).
  */
 #include "gt_nanotype_internal.h"
+
+#define GT_NANO_MIN_ACTIVE_CROSSINGS 64u
 
 /*
  * ROM-resident perceptual contrast enhancement LUT (gamma ~= 1.45)
@@ -46,42 +50,51 @@ static const uint8_t s_cjk_small_gamma_lut[256] = {
 /* --------- Coordinate Transformation (16.16 Font Units -> 26.6 Subpixels) --------- */
 static int32_t scale_fp16_to_fp6(int32_t coord_fp16, uint16_t px_size, uint16_t upm)
 {
-    int64_t  num  = (int64_t)coord_fp16 * (int64_t)px_size;
-    uint64_t den  = (uint64_t)upm << 10; /* 65536 / 64 = 1024 */
-    uint64_t half = den >> 1;
-    if (num >= 0) {
-        return (int32_t)(((uint64_t)num + half) / den);
-    } else {
-        uint64_t mag = 0ULL - (uint64_t)num;
-        uint64_t q   = (mag + half) / den;
-        return (int32_t)(0u - (uint32_t)q);
+    /*
+     * 32-bit hardware `SDIV` fast path (100% bit-exact):
+     * All TTF simple/translated points (including 0.5-funit midpoints) and CFF points
+     * have lower 9 bits == 0 (`coord_fp16` is a multiple of 512).
+     * Dividing both numerator and denominator (`upm << 10`) by 512 gives:
+     *   round((coord_fp16 / 512) * px_size / (2 * upm)).
+     * For |funit| <= 4096 (|coord_fp16| <= 268,435,456) and px_size <= 2048:
+     *   |num| + upm <= 1,073,758,208 < INT32_MAX.
+     */
+    if (((uint32_t)coord_fp16 & 511u) == 0u &&
+        coord_fp16 >= -268435456 && coord_fp16 <= 268435456 &&
+        px_size <= GT_NANO_MAX_PX_SIZE) {
+        int32_t c7  = coord_fp16 / 512;
+        int32_t num = c7 * (int32_t)px_size;
+        int32_t den = (int32_t)upm << 1;
+        if (num >= 0) {
+            return (num + (int32_t)upm) / den;
+        }
+        return -(((-num) + (int32_t)upm) / den);
+    }
+
+    /* General exact path for 2x2 affine composites (0 libgcc __aeabi_ldivmod) */
+    {
+        uint32_t den = (uint32_t)upm << 10; /* upm <= 16384 -> den <= 16,777,216 */
+        if (coord_fp16 >= 0) {
+            uint64_t num = (uint64_t)(uint32_t)coord_fp16 * (uint64_t)px_size +
+                           (uint64_t)(den >> 1);
+            return (int32_t)gt_u64_div_u32(num, den);
+        } else {
+            uint64_t abs_c = (uint64_t)(-(int64_t)coord_fp16);
+            uint64_t num   = abs_c * (uint64_t)px_size + (uint64_t)(den >> 1);
+            return -(int32_t)gt_u64_div_u32(num, den);
+        }
     }
 }
 
-gt_pt26_6_t gt_nano_transform_pt(const gt_outline_sink_t *sink,
-                                 const gt_affine2d_t *xfm,
-                                 int32_t fx_fp16,
-                                 int32_t fy_fp16)
+gt_pt26_6_t gt_nano_transform_pt_identity(const gt_outline_sink_t *sink,
+                                          int32_t tx_fp16,
+                                          int32_t ty_fp16)
 {
-    int32_t tx, ty;
-    int32_t x64, y64_up;
+    int32_t x64    = scale_fp16_to_fp6(tx_fp16, sink->px_size, sink->units_per_em);
+    int32_t y64_up = scale_fp16_to_fp6(ty_fp16, sink->px_size, sink->units_per_em);
     gt_pt26_6_t pt;
 
-    if (xfm->m00 == 0x10000 && xfm->m11 == 0x10000 &&
-        xfm->m01 == 0 && xfm->m10 == 0) {
-        tx = fx_fp16 + xfm->dx;
-        ty = fy_fp16 + xfm->dy;
-    } else {
-        tx = gt_sar64_floor((int64_t)xfm->m00 * (int64_t)fx_fp16 +
-                            (int64_t)xfm->m01 * (int64_t)fy_fp16 + 0x8000LL, 16u) + xfm->dx;
-        ty = gt_sar64_floor((int64_t)xfm->m10 * (int64_t)fx_fp16 +
-                            (int64_t)xfm->m11 * (int64_t)fy_fp16 + 0x8000LL, 16u) + xfm->dy;
-    }
-
-    x64    = scale_fp16_to_fp6(tx, sink->px_size, sink->units_per_em);
-    y64_up = scale_fp16_to_fp6(ty, sink->px_size, sink->units_per_em);
-
-    if (sink->mode == GT_SINK_BBOX) {
+    if (sink->mode != GT_SINK_SCANLINE) {
         pt.x = x64;
         pt.y = y64_up;
     } else {
@@ -91,7 +104,27 @@ gt_pt26_6_t gt_nano_transform_pt(const gt_outline_sink_t *sink,
     return pt;
 }
 
-/* --------- Tight Bounding Box & Scanline Edge Sink --------- */
+gt_pt26_6_t gt_nano_transform_pt(const gt_outline_sink_t *sink,
+                                 const gt_affine2d_t *xfm,
+                                 int32_t fx_fp16,
+                                 int32_t fy_fp16)
+{
+    int32_t tx, ty;
+
+    if (xfm->m00 == 0x10000 && xfm->m11 == 0x10000 &&
+        xfm->m01 == 0       && xfm->m10 == 0) {
+        tx = fx_fp16 + xfm->dx;
+        ty = fy_fp16 + xfm->dy;
+    } else {
+        tx = gt_sar64_floor((int64_t)xfm->m00 * (int64_t)fx_fp16 +
+                            (int64_t)xfm->m01 * (int64_t)fy_fp16 + 0x8000LL, 16u) + xfm->dx;
+        ty = gt_sar64_floor((int64_t)xfm->m10 * (int64_t)fx_fp16 +
+                            (int64_t)xfm->m11 * (int64_t)fy_fp16 + 0x8000LL, 16u) + xfm->dy;
+    }
+    return gt_nano_transform_pt_identity(sink, tx, ty);
+}
+
+/* --------- Tight Bounding Box, Contour Delta Cache & Scanline Edge Sink --------- */
 static void bbox_expand_pt(gt_outline_sink_t *sink, gt_pt26_6_t p)
 {
     if (!sink->bbox_has_geometry) {
@@ -106,6 +139,103 @@ static void bbox_expand_pt(gt_outline_sink_t *sink, gt_pt26_6_t p)
     }
 }
 
+void gt_nano_sink_finish_cache(gt_outline_sink_t *sink)
+{
+    if (sink->cache_chain_open && !sink->cache_overflow && sink->cache_buf) {
+        uint16_t chain_bytes = (uint16_t)(sink->cache_pos - sink->cache_chain_hdr_pos);
+        uint8_t *hdr         = sink->cache_buf + sink->cache_chain_hdr_pos;
+        gt_put_le16(hdr + 0, chain_bytes);
+        gt_put_le16(hdr + 2, (uint16_t)sink->cache_chain_ymin);
+        gt_put_le16(hdr + 4, (uint16_t)sink->cache_chain_ymax);
+    }
+    sink->cache_chain_open = 0u;
+}
+
+static void bbox_and_cache_seg(gt_outline_sink_t *sink,
+                               gt_pt26_6_t p0,
+                               gt_pt26_6_t p1)
+{
+    bbox_expand_pt(sink, p0);
+    bbox_expand_pt(sink, p1);
+
+    if (sink->mode != GT_SINK_BBOX_AND_CACHE ||
+        sink->cache_overflow || !sink->cache_buf) {
+        return;
+    }
+
+    if (p0.x == p1.x && p0.y == p1.y) {
+        return;
+    }
+
+    if (p0.x < -32768 || p0.x > 32767 || p0.y < -32768 || p0.y > 32767 ||
+        p1.x < -32768 || p1.x > 32767 || p1.y < -32768 || p1.y > 32767) {
+        sink->cache_overflow   = 1u;
+        sink->cache_chain_open = 0u;
+        return;
+    }
+
+    if (!sink->cache_chain_open ||
+        p0.x != (int32_t)sink->cache_prev_x ||
+        p0.y != (int32_t)sink->cache_prev_y) {
+        gt_nano_sink_finish_cache(sink);
+        if ((uint32_t)sink->cache_pos + 10u > (uint32_t)sink->cache_cap) {
+            sink->cache_overflow = 1u;
+            return;
+        }
+        {
+            uint8_t *hdr              = sink->cache_buf + sink->cache_pos;
+            sink->cache_chain_hdr_pos = sink->cache_pos;
+            gt_put_le16(hdr + 6, (uint16_t)(int16_t)p0.x);
+            gt_put_le16(hdr + 8, (uint16_t)(int16_t)p0.y);
+            sink->cache_chain_ymin = (int16_t)p0.y;
+            sink->cache_chain_ymax = (int16_t)p0.y;
+            sink->cache_prev_x     = (int16_t)p0.x;
+            sink->cache_prev_y     = (int16_t)p0.y;
+            sink->cache_pos        = (uint16_t)(sink->cache_pos + 10u);
+            sink->cache_chain_open = 1u;
+        }
+    }
+
+    {
+        int32_t  dx  = p1.x - (int32_t)sink->cache_prev_x;
+        int32_t  dy  = p1.y - (int32_t)sink->cache_prev_y;
+        uint8_t *dst = sink->cache_buf + sink->cache_pos;
+
+        if ((int16_t)p1.y < sink->cache_chain_ymin) sink->cache_chain_ymin = (int16_t)p1.y;
+        if ((int16_t)p1.y > sink->cache_chain_ymax) sink->cache_chain_ymax = (int16_t)p1.y;
+
+        if (dx >= -7 && dx <= 7 && dy >= -8 && dy <= 7) {
+            if ((uint32_t)sink->cache_pos + 1u > (uint32_t)sink->cache_cap) {
+                sink->cache_overflow = 1u;
+                return;
+            }
+            dst[0] = (uint8_t)(((uint32_t)(dx + 8) << 4) | (uint32_t)(dy + 8));
+            sink->cache_pos = (uint16_t)(sink->cache_pos + 1u);
+        } else if (dx >= -128 && dx <= 127 && dy >= -128 && dy <= 127) {
+            if ((uint32_t)sink->cache_pos + 3u > (uint32_t)sink->cache_cap) {
+                sink->cache_overflow = 1u;
+                return;
+            }
+            dst[0] = 0x00u;
+            dst[1] = (uint8_t)(int8_t)dx;
+            dst[2] = (uint8_t)(int8_t)dy;
+            sink->cache_pos = (uint16_t)(sink->cache_pos + 3u);
+        } else {
+            if ((uint32_t)sink->cache_pos + 5u > (uint32_t)sink->cache_cap) {
+                sink->cache_overflow = 1u;
+                return;
+            }
+            dst[0] = 0x01u;
+            gt_put_le16(dst + 1, (uint16_t)(int16_t)p1.x);
+            gt_put_le16(dst + 3, (uint16_t)(int16_t)p1.y);
+            sink->cache_pos = (uint16_t)(sink->cache_pos + 5u);
+        }
+        sink->cache_prev_x = (int16_t)p1.x;
+        sink->cache_prev_y = (int16_t)p1.y;
+    }
+}
+
+#if !defined(GT_NANO_DISABLE_GLYF) || !defined(GT_NANO_DISABLE_CFF)
 static int pt_inside_aabb(gt_pt26_6_t p, gt_pt26_6_t a, gt_pt26_6_t b)
 {
     int32_t xmin = a.x < b.x ? a.x : b.x;
@@ -126,14 +256,15 @@ static int y_range_intersects_subrows(const gt_outline_sink_t *sink,
     }
     return 0;
 }
+#endif
 
 static void emit_scanline_edge(gt_nano_ctx_t *ctx,
                                gt_outline_sink_t *sink,
                                gt_pt26_6_t p0,
                                gt_pt26_6_t p1)
 {
-    int32_t low, high, den, dx, dir_bit;
-    uint16_t s;
+    int32_t  low, high, den, dx, dir_bit;
+    uint16_t s, s_start, s_end;
 
     if (p0.y == p1.y) return;
     if (p0.y < p1.y) {
@@ -148,32 +279,161 @@ static void emit_scanline_edge(gt_nano_ctx_t *ctx,
 
     if (high <= sink->band_y_min || low > sink->band_y_max) return;
 
-    den = p1.y - p0.y;
+    /* O(1) exact subrow index range `[s_start, s_end)` via uniform subrow step shift */
+    if (sink->subrow_step_shift > 0 && sink->subrow_count > 1u) {
+        int32_t yc0  = sink->yc[0];
+        int32_t step = 1 << sink->subrow_step_shift;
+        if (high <= yc0) return;
+        if (low <= yc0) {
+            s_start = 0u;
+        } else {
+            int32_t ds = (low - yc0 + step - 1) >> sink->subrow_step_shift;
+            if (ds >= (int32_t)sink->subrow_count) return;
+            s_start = (uint16_t)ds;
+        }
+        {
+            int32_t de = ((high - 1 - yc0) >> sink->subrow_step_shift) + 1;
+            if (de <= (int32_t)s_start) return;
+            s_end = (de > (int32_t)sink->subrow_count) ? sink->subrow_count : (uint16_t)de;
+        }
+    } else {
+        s_start = 0u;
+        s_end   = sink->subrow_count;
+    }
+
     dx  = p1.x - p0.x;
-
-    for (s = 0u; s < sink->subrow_count; s++) {
-        int32_t yc = sink->yc[s];
-        int32_t x64, packed;
-        uint16_t cnt;
-
-        if (yc < low || yc >= high) continue;
-
-        cnt = sink->crossing_counts[s];
-        if ((uint16_t)(cnt + 1u) > ctx->peak_crossings) {
-            ctx->peak_crossings = (uint16_t)(cnt + 1u);
-        }
-        if (cnt >= sink->crossing_stride) {
-            sink->crossing_overflow = 1u;
-            continue;
-        }
-
-        x64 = p0.x + (int32_t)(((int64_t)dx * (int64_t)(yc - p0.y)) / (int64_t)den);
+    den = p1.y - p0.y;
+    if (dx == 0) {
+        /* Vertical edge fast path: 0 divisions, 0 multiplies */
+        int32_t x64 = p0.x;
+        int32_t packed;
         if (x64 < -524288) x64 = -524288;
         if (x64 >  524287) x64 =  524287;
         packed = x64 * 2 + dir_bit;
 
-        sink->crossings_base[(uint32_t)s * sink->crossing_stride + cnt] = packed;
-        sink->crossing_counts[s] = (uint16_t)(cnt + 1u);
+        for (s = s_start; s < s_end; s++) {
+            int32_t  yc = sink->yc[s];
+            uint16_t cnt;
+            if (yc < low || yc >= high) continue;
+            cnt = sink->crossing_counts[s];
+            if ((uint16_t)(cnt + 1u) > ctx->peak_crossings) {
+                ctx->peak_crossings = (uint16_t)(cnt + 1u);
+            }
+            if (cnt >= sink->crossing_stride) {
+                sink->crossing_overflow = 1u;
+                continue;
+            }
+            sink->crossings_base[(uint32_t)s * sink->crossing_stride + cnt] = packed;
+            sink->crossing_counts[s] = (uint16_t)(cnt + 1u);
+        }
+        return;
+    }
+
+    {
+        /*
+         * 32-bit hardware `SDIV` fast path (100% bit-exact):
+         * For yc in [low, high), |yc - p0.y| <= |den| <= 32767,
+         * so |dx * (yc - p0.y)| <= 1,073,676,289 < INT32_MAX.
+         */
+        int use_i32    = (dx >= -32767 && dx <= 32767 && den >= -32767 && den <= 32767);
+        uint32_t u_den = use_i32 ? 0u : (uint32_t)(den < 0 ? -(int64_t)den : (int64_t)den);
+
+        for (s = s_start; s < s_end; s++) {
+            int32_t  yc = sink->yc[s];
+            int32_t  x64, packed;
+            uint16_t cnt;
+
+            if (yc < low || yc >= high) continue;
+            cnt = sink->crossing_counts[s];
+            if ((uint16_t)(cnt + 1u) > ctx->peak_crossings) {
+                ctx->peak_crossings = (uint16_t)(cnt + 1u);
+            }
+            if (cnt >= sink->crossing_stride) {
+                sink->crossing_overflow = 1u;
+                continue;
+            }
+
+            if (use_i32) {
+                x64 = p0.x + ((dx * (yc - p0.y)) / den);
+            } else {
+                int64_t  prod   = (int64_t)dx * (int64_t)(yc - p0.y);
+                uint64_t u_prod = (uint64_t)(prod < 0 ? -prod : prod);
+                int32_t  q      = (int32_t)gt_u64_div_u32(u_prod, u_den);
+                if ((prod < 0) != (den < 0)) q = -q;
+                x64 = p0.x + q;
+            }
+            if (x64 < -524288) x64 = -524288;
+            if (x64 >  524287) x64 =  524287;
+            packed = x64 * 2 + dir_bit;
+
+            sink->crossings_base[(uint32_t)s * sink->crossing_stride + cnt] = packed;
+            sink->crossing_counts[s] = (uint16_t)(cnt + 1u);
+        }
+    }
+}
+
+static void replay_cached_outline_to_sink(gt_nano_ctx_t *ctx,
+                                          const uint8_t *cache_ptr,
+                                          uint16_t cache_len,
+                                          gt_outline_sink_t *sink)
+{
+    uint16_t off = 0u;
+    int32_t  ox  = sink->origin_x64;
+    int32_t  oy  = sink->origin_y_top64;
+
+    while ((uint32_t)off + 10u <= (uint32_t)cache_len) {
+        const uint8_t *hdr         = cache_ptr + off;
+        uint16_t       chain_bytes = gt_le16(hdr + 0);
+        int16_t        ymin_up     = (int16_t)gt_le16(hdr + 2);
+        int16_t        ymax_up     = (int16_t)gt_le16(hdr + 4);
+        int32_t        chain_low   = oy - (int32_t)ymax_up;
+        int32_t        chain_high  = oy - (int32_t)ymin_up;
+        uint16_t       chain_end   = (uint16_t)(off + chain_bytes);
+
+        if (chain_bytes < 10u || chain_end > cache_len) break;
+
+        /* O(1) contour/chain Y-band skip */
+        if (chain_high <= sink->band_y_min || chain_low > sink->band_y_max) {
+            off = chain_end;
+            continue;
+        }
+
+        {
+            int32_t     cur_x = (int32_t)(int16_t)gt_le16(hdr + 6);
+            int32_t     cur_y = (int32_t)(int16_t)gt_le16(hdr + 8);
+            gt_pt26_6_t p_prev;
+            uint16_t    pos = (uint16_t)(off + 10u);
+
+            p_prev.x = cur_x - ox;
+            p_prev.y = oy - cur_y;
+
+            while (pos < chain_end) {
+                uint8_t     b0 = cache_ptr[pos++];
+                gt_pt26_6_t p_cur;
+
+                if (b0 >= 0x10u) {
+                    cur_x += (int32_t)(b0 >> 4) - 8;
+                    cur_y += (int32_t)(b0 & 0x0Fu) - 8;
+                } else if (b0 == 0x00u) {
+                    cur_x += (int32_t)(int8_t)cache_ptr[pos];
+                    cur_y += (int32_t)(int8_t)cache_ptr[pos + 1u];
+                    pos    = (uint16_t)(pos + 2u);
+                } else {
+                    cur_x = (int32_t)(int16_t)gt_le16(cache_ptr + pos);
+                    cur_y = (int32_t)(int16_t)gt_le16(cache_ptr + pos + 2u);
+                    pos   = (uint16_t)(pos + 4u);
+                }
+
+                p_cur.x = cur_x - ox;
+                p_cur.y = oy - cur_y;
+                if (p_cur.y != p_prev.y) {
+                    emit_scanline_edge(ctx, sink, p_prev, p_cur);
+                }
+                p_prev = p_cur;
+            }
+        }
+
+        off = chain_end;
     }
 }
 
@@ -182,13 +442,26 @@ int gt_nano_sink_line(gt_nano_ctx_t *ctx,
                       gt_pt26_6_t p0,
                       gt_pt26_6_t p1)
 {
-    if (sink->mode == GT_SINK_BBOX) {
-        bbox_expand_pt(sink, p0);
-        bbox_expand_pt(sink, p1);
+    if (sink->mode != GT_SINK_SCANLINE) {
+        bbox_and_cache_seg(sink, p0, p1);
     } else {
         emit_scanline_edge(ctx, sink, p0, p1);
     }
     return GT_FONT_OK;
+}
+
+static inline int32_t mid_y_for_sink(const gt_outline_sink_t *sink, int32_t y0, int32_t y1)
+{
+    /*
+     * In `GT_SINK_SCANLINE`, Y is top-down (`oy - y_up`), where `floor(((oy-y0)+(oy-y1))/2)
+     * == oy - ceil((y0+y1)/2)`. Using exact `ceil((y0+y1)/2) = -floor((-y0-y1)/2)` when
+     * subdividing in Y-up `GT_SINK_BBOX_AND_CACHE` guarantees 100% bit-exact parity
+     * between cached replay (8KB) and uncached scanline streaming (3KB/4KB overflow)!
+     */
+    if (sink->mode == GT_SINK_BBOX_AND_CACHE) {
+        return -gt_sar_floor(-(y0 + y1), 1u);
+    }
+    return gt_sar_floor(y0 + y1, 1u);
 }
 
 int gt_nano_sink_quad(gt_nano_ctx_t *ctx,
@@ -197,6 +470,14 @@ int gt_nano_sink_quad(gt_nano_ctx_t *ctx,
                       gt_pt26_6_t p1,
                       gt_pt26_6_t p2)
 {
+#if defined(GT_NANO_DISABLE_GLYF)
+    (void)ctx;
+    (void)sink;
+    (void)p0;
+    (void)p1;
+    (void)p2;
+    return GT_FONT_ERR_UNSUPPORTED;
+#else
     uint16_t sp = 0u;
     uint16_t max_depth = ctx->mem.max_bezier_depth;
 
@@ -204,7 +485,7 @@ int gt_nano_sink_quad(gt_nano_ctx_t *ctx,
         bbox_expand_pt(sink, p0);
         bbox_expand_pt(sink, p2);
         if (pt_inside_aabb(p1, p0, p2)) return GT_FONT_OK;
-    } else {
+    } else if (sink->mode == GT_SINK_SCANLINE) {
         int32_t low  = p0.y < p1.y ? p0.y : p1.y;
         int32_t high = p0.y > p1.y ? p0.y : p1.y;
         if (p2.y < low)  low  = p2.y;
@@ -237,9 +518,8 @@ int gt_nano_sink_quad(gt_nano_ctx_t *ctx,
 
         if ((dx <= GT_NANO_FLAT_TOL_FP6 && dy <= GT_NANO_FLAT_TOL_FP6) ||
             sp + 2u > max_depth || f.depth + 1u >= max_depth) {
-            if (sink->mode == GT_SINK_BBOX) {
-                bbox_expand_pt(sink, f.p0);
-                bbox_expand_pt(sink, f.p2);
+            if (sink->mode != GT_SINK_SCANLINE) {
+                bbox_and_cache_seg(sink, f.p0, f.p2);
             } else {
                 emit_scanline_edge(ctx, sink, f.p0, f.p2);
             }
@@ -247,12 +527,13 @@ int gt_nano_sink_quad(gt_nano_ctx_t *ctx,
         }
 
         m01.x = gt_sar_floor(f.p0.x + f.p1.x, 1u);
-        m01.y = gt_sar_floor(f.p0.y + f.p1.y, 1u);
+        m01.y = mid_y_for_sink(sink, f.p0.y, f.p1.y);
         m12.x = gt_sar_floor(f.p1.x + f.p2.x, 1u);
-        m12.y = gt_sar_floor(f.p1.y + f.p2.y, 1u);
+        m12.y = mid_y_for_sink(sink, f.p1.y, f.p2.y);
         mm.x  = gt_sar_floor(m01.x + m12.x, 1u);
-        mm.y  = gt_sar_floor(m01.y + m12.y, 1u);
+        mm.y  = mid_y_for_sink(sink, m01.y, m12.y);
 
+        /* Push right half first so left half pops next in path order */
         ctx->bezier_stack[sp].p0    = mm;
         ctx->bezier_stack[sp].p1    = m12;
         ctx->bezier_stack[sp].p2    = f.p2;
@@ -269,6 +550,7 @@ int gt_nano_sink_quad(gt_nano_ctx_t *ctx,
     }
 
     return GT_FONT_OK;
+#endif
 }
 
 int gt_nano_sink_cubic(gt_nano_ctx_t *ctx,
@@ -278,6 +560,15 @@ int gt_nano_sink_cubic(gt_nano_ctx_t *ctx,
                        gt_pt26_6_t p2,
                        gt_pt26_6_t p3)
 {
+#if defined(GT_NANO_DISABLE_CFF)
+    (void)ctx;
+    (void)sink;
+    (void)p0;
+    (void)p1;
+    (void)p2;
+    (void)p3;
+    return GT_FONT_ERR_UNSUPPORTED;
+#else
     uint16_t sp = 0u;
     uint16_t max_depth = ctx->mem.max_bezier_depth;
 
@@ -287,7 +578,7 @@ int gt_nano_sink_cubic(gt_nano_ctx_t *ctx,
         if (pt_inside_aabb(p1, p0, p3) && pt_inside_aabb(p2, p0, p3)) {
             return GT_FONT_OK;
         }
-    } else {
+    } else if (sink->mode == GT_SINK_SCANLINE) {
         int32_t low  = p0.y < p1.y ? p0.y : p1.y;
         int32_t high = p0.y > p1.y ? p0.y : p1.y;
         if (p2.y < low)  low  = p2.y;
@@ -328,9 +619,8 @@ int gt_nano_sink_cubic(gt_nano_ctx_t *ctx,
         if ((d1x <= GT_NANO_FLAT_TOL_FP6 && d1y <= GT_NANO_FLAT_TOL_FP6 &&
              d2x <= GT_NANO_FLAT_TOL_FP6 && d2y <= GT_NANO_FLAT_TOL_FP6) ||
             sp + 2u > max_depth || f.depth + 1u >= max_depth) {
-            if (sink->mode == GT_SINK_BBOX) {
-                bbox_expand_pt(sink, f.p0);
-                bbox_expand_pt(sink, f.p3);
+            if (sink->mode != GT_SINK_SCANLINE) {
+                bbox_and_cache_seg(sink, f.p0, f.p3);
             } else {
                 emit_scanline_edge(ctx, sink, f.p0, f.p3);
             }
@@ -338,17 +628,17 @@ int gt_nano_sink_cubic(gt_nano_ctx_t *ctx,
         }
 
         m01.x  = gt_sar_floor(f.p0.x + f.p1.x, 1u);
-        m01.y  = gt_sar_floor(f.p0.y + f.p1.y, 1u);
+        m01.y  = mid_y_for_sink(sink, f.p0.y, f.p1.y);
         m12.x  = gt_sar_floor(f.p1.x + f.p2.x, 1u);
-        m12.y  = gt_sar_floor(f.p1.y + f.p2.y, 1u);
+        m12.y  = mid_y_for_sink(sink, f.p1.y, f.p2.y);
         m23.x  = gt_sar_floor(f.p2.x + f.p3.x, 1u);
-        m23.y  = gt_sar_floor(f.p2.y + f.p3.y, 1u);
+        m23.y  = mid_y_for_sink(sink, f.p2.y, f.p3.y);
         m012.x = gt_sar_floor(m01.x + m12.x, 1u);
-        m012.y = gt_sar_floor(m01.y + m12.y, 1u);
+        m012.y = mid_y_for_sink(sink, m01.y, m12.y);
         m123.x = gt_sar_floor(m12.x + m23.x, 1u);
-        m123.y = gt_sar_floor(m12.y + m23.y, 1u);
+        m123.y = mid_y_for_sink(sink, m12.y, m23.y);
         mmm.x  = gt_sar_floor(m012.x + m123.x, 1u);
-        mmm.y  = gt_sar_floor(m012.y + m123.y, 1u);
+        mmm.y  = mid_y_for_sink(sink, m012.y, m123.y);
 
         ctx->bezier_stack[sp].p0    = mmm;
         ctx->bezier_stack[sp].p1    = m123;
@@ -368,24 +658,101 @@ int gt_nano_sink_cubic(gt_nano_ctx_t *ctx,
     }
 
     return GT_FONT_OK;
+#endif
 }
 
-/* --------- Outline Dispatch Helper --------- */
+/* --------- Outline Dispatch & Staging Helpers --------- */
+static int lookup_glyph_span(gt_nano_ctx_t *ctx,
+                             uint32_t gid,
+                             uint32_t *out_off,
+                             uint32_t *out_len)
+{
+#if defined(GT_NANO_DISABLE_CFF)
+    return gt_nano_glyf_get_span(ctx, gid, out_off, out_len);
+#elif defined(GT_NANO_DISABLE_GLYF)
+    return gt_nano_cff_get_charstring_span(ctx, gid, out_off, out_len);
+#else
+    if (ctx->outline_kind == (uint8_t)GT_NANO_OUTLINE_TTF) {
+        return gt_nano_glyf_get_span(ctx, gid, out_off, out_len);
+    }
+    return gt_nano_cff_get_charstring_span(ctx, gid, out_off, out_len);
+#endif
+}
+
 static int emit_glyph_outline(gt_nano_ctx_t *ctx,
                               const gt_metrics_cache_t *slot,
                               gt_outline_sink_t *sink)
 {
+    int rc;
+    /* Any fresh outline parse reuses Partition 3 stacks -> invalidate P3 contour cache */
+    ctx->cached_outline_gid = 0xFFFFFFFFu;
+    ctx->cached_outline_len = 0u;
+
     if (slot->glyph_len == 0u) return GT_FONT_OK;
+#if defined(GT_NANO_DISABLE_CFF)
+    rc = gt_nano_glyf_emit_glyph(ctx, slot->gid,
+                                 slot->glyph_off, slot->glyph_len,
+                                 slot->lsb_funit, sink);
+#elif defined(GT_NANO_DISABLE_GLYF)
+    rc = gt_nano_cff_emit_glyph(ctx, slot->gid,
+                                slot->glyph_off, slot->glyph_len, sink);
+#else
     if (ctx->outline_kind == (uint8_t)GT_NANO_OUTLINE_TTF) {
-        return gt_nano_glyf_emit_glyph(ctx, slot->gid,
-                                       slot->glyph_off, slot->glyph_len,
-                                       slot->lsb_funit, sink);
+        rc = gt_nano_glyf_emit_glyph(ctx, slot->gid,
+                                     slot->glyph_off, slot->glyph_len,
+                                     slot->lsb_funit, sink);
+    } else {
+        rc = gt_nano_cff_emit_glyph(ctx, slot->gid,
+                                    slot->glyph_off, slot->glyph_len, sink);
     }
-    return gt_nano_cff_emit_glyph(ctx, slot->gid,
-                                  slot->glyph_off, slot->glyph_len, sink);
+#endif
+    if (rc == GT_FONT_OK && sink->mode == GT_SINK_BBOX_AND_CACHE) {
+        gt_nano_sink_finish_cache(sink);
+    }
+    return rc;
 }
 
-/* --------- Pass 0: Metrics & Tight Curve BBox Micro-Cache --------- */
+static uint16_t calc_contour_cache_cap(const gt_nano_ctx_t *ctx)
+{
+    uint32_t stage_cap = ctx->mem.scanline_raster_bytes;
+    uint32_t max_reloc = ctx->mem.parse_subr_stack_bytes;
+    if (ctx->mem.raster_crossing_cap > GT_NANO_MIN_ACTIVE_CROSSINGS) {
+        max_reloc += (uint32_t)(ctx->mem.raster_crossing_cap - GT_NANO_MIN_ACTIVE_CROSSINGS) *
+                     (uint32_t)sizeof(int32_t);
+    }
+    if (stage_cap > max_reloc) stage_cap = max_reloc;
+    if (stage_cap > 32760u)    stage_cap = 32760u;
+    return (uint16_t)stage_cap;
+}
+
+static int run_bbox_and_cache_pass(gt_nano_ctx_t *ctx,
+                                   const gt_metrics_cache_t *slot,
+                                   gt_outline_sink_t *sink)
+{
+    uint8_t *p4_stage = (uint8_t *)ctx->raster_crossings;
+    uint16_t cap      = calc_contour_cache_cap(ctx);
+    int rc;
+
+    memset(sink, 0, sizeof(*sink));
+    sink->mode         = GT_SINK_BBOX_AND_CACHE;
+    sink->px_size      = slot->px_size;
+    sink->units_per_em = ctx->units_per_em;
+    sink->cache_buf    = p4_stage;
+    sink->cache_cap    = cap;
+
+    rc = emit_glyph_outline(ctx, slot, sink);
+    if (rc != GT_FONT_OK) return rc;
+
+    if (!sink->cache_overflow && sink->cache_pos > 0u) {
+        memmove(ctx->p3_base, p4_stage, sink->cache_pos);
+        ctx->cached_outline_gid = slot->gid;
+        ctx->cached_outline_px  = slot->px_size;
+        ctx->cached_outline_len = sink->cache_pos;
+    }
+    return GT_FONT_OK;
+}
+
+/* --------- Pass 0: Metrics, Tight Curve BBox & P3 Contour Pre-Cache --------- */
 int gt_nano_compute_gid_metrics_and_bbox(gt_nano_ctx_t *ctx,
                                          uint32_t gid,
                                          uint16_t px_size,
@@ -427,23 +794,14 @@ int gt_nano_compute_gid_metrics_and_bbox(gt_nano_ctx_t *ctx,
         return rc;
     }
 
-    if (ctx->outline_kind == (uint8_t)GT_NANO_OUTLINE_TTF) {
-        rc = gt_nano_glyf_get_span(ctx, gid, &slot->glyph_off, &slot->glyph_len);
-    } else {
-        rc = gt_nano_cff_get_charstring_span(ctx, gid, &slot->glyph_off, &slot->glyph_len);
-    }
+    rc = lookup_glyph_span(ctx, gid, &slot->glyph_off, &slot->glyph_len);
     if (rc != GT_FONT_OK) {
         slot->gid = 0xFFFFFFFFu;
         return rc;
     }
 
     if (slot->glyph_len > 0u) {
-        memset(&sink, 0, sizeof(sink));
-        sink.mode         = GT_SINK_BBOX;
-        sink.px_size      = px_size;
-        sink.units_per_em = ctx->units_per_em;
-
-        rc = emit_glyph_outline(ctx, slot, &sink);
+        rc = run_bbox_and_cache_pass(ctx, slot, &sink);
         if (rc != GT_FONT_OK) {
             slot->gid = 0xFFFFFFFFu;
             return rc;
@@ -475,8 +833,8 @@ static void sort_packed_crossings(int32_t *arr, uint16_t n)
 {
     uint16_t i;
     for (i = 1u; i < n; i++) {
-        int32_t val = arr[i];
-        uint16_t j = i;
+        int32_t  val = arr[i];
+        uint16_t j   = i;
         while (j > 0u && arr[j - 1u] > val) {
             arr[j] = arr[j - 1u];
             j--;
@@ -491,15 +849,15 @@ static void accumulate_nonzero_winding_subrow(const int32_t *crossings,
                                               uint16_t strip_w,
                                               uint16_t *cover_row)
 {
-    int      winding = 0;
+    int      winding    = 0;
     int32_t  span_start = 0;
-    int32_t  clip_lo = (int32_t)strip_x0 * 64;
-    int32_t  clip_hi = (int32_t)(strip_x0 + strip_w) * 64;
+    int32_t  clip_lo    = (int32_t)strip_x0 * 64;
+    int32_t  clip_hi    = (int32_t)(strip_x0 + strip_w) * 64;
     uint16_t i;
 
     for (i = 0u; i < count; i++) {
         int32_t packed = crossings[i];
-        int32_t bit    = (int32_t)((uint32_t)packed & 1u);
+        int32_t bit    = packed & 1;
         int     dir    = bit ? 1 : -1;
         int32_t x64    = (packed - bit) / 2;
 
@@ -511,16 +869,21 @@ static void accumulate_nonzero_winding_subrow(const int32_t *crossings,
             int32_t s = span_start < clip_lo ? clip_lo : span_start;
             int32_t e = x64 > clip_hi ? clip_hi : x64;
             if (e > s) {
-                int32_t px     = (int32_t)((uint32_t)(s - clip_lo) >> 6);
-                int32_t px_end = (int32_t)((uint32_t)(e - clip_lo + 63) >> 6);
-                if (px_end > (int32_t)strip_w) px_end = (int32_t)strip_w;
-                for (; px < px_end; px++) {
-                    int32_t cell_lo = clip_lo + px * 64;
-                    int32_t cell_hi = cell_lo + 64;
-                    int32_t lo = s > cell_lo ? s : cell_lo;
-                    int32_t hi = e < cell_hi ? e : cell_hi;
-                    if (hi > lo) {
-                        cover_row[px] = (uint16_t)(cover_row[px] + (uint16_t)(hi - lo));
+                int32_t s_rel = s - clip_lo;
+                int32_t e_rel = e - clip_lo;
+                int32_t px0   = s_rel >> 6;
+                int32_t px1   = e_rel >> 6;
+                if (px0 == px1) {
+                    cover_row[px0] = (uint16_t)(cover_row[px0] + (uint16_t)(e_rel - s_rel));
+                } else {
+                    int32_t px;
+                    int32_t right_rem = e_rel & 63;
+                    cover_row[px0] = (uint16_t)(cover_row[px0] + (uint16_t)(64 - (s_rel & 63)));
+                    for (px = px0 + 1; px < px1; px++) {
+                        cover_row[px] = (uint16_t)(cover_row[px] + 64u);
+                    }
+                    if (right_rem > 0 && px1 < (int32_t)strip_w) {
+                        cover_row[px1] = (uint16_t)(cover_row[px1] + (uint16_t)right_rem);
                     }
                 }
             }
@@ -535,13 +898,15 @@ static void pack_and_emit_strip(gt_nano_ctx_t *ctx,
                                 int use_gamma,
                                 uint8_t *line_out)
 {
-    uint32_t max_cov  = (uint32_t)subrows_per_row << 6; /* 256 (4x) or 512 (8x) */
-    uint32_t half_cov = max_cov >> 1;
+    uint32_t max_cov   = (uint32_t)subrows_per_row << 6; /* 256 (4x) or 512 (8x) */
+    uint32_t half_cov  = max_cov >> 1;
+    uint32_t cov_shift = (subrows_per_row == 8u) ? 9u : ((subrows_per_row == 4u) ? 8u : 6u);
     uint16_t x;
+
     if (fmt == GT_PIXEL_FMT_GRAY8) {
         for (x = 0u; x < strip_w; x++) {
             uint32_t c = ctx->raster_cover[x];
-            uint8_t  v = (c >= max_cov) ? 255u : (uint8_t)((c * 255u + half_cov) / max_cov);
+            uint8_t  v = (c >= max_cov) ? 255u : (uint8_t)((c * 255u + half_cov) >> cov_shift);
             if (use_gamma) v = s_cjk_small_gamma_lut[v];
             line_out[x] = v;
         }
@@ -550,10 +915,13 @@ static void pack_and_emit_strip(gt_nano_ctx_t *ctx,
         memset(line_out, 0, nbytes);
         for (x = 0u; x < strip_w; x++) {
             uint32_t c  = ctx->raster_cover[x];
-            uint8_t  v8 = (c >= max_cov) ? 255u : (uint8_t)((c * 255u + half_cov) / max_cov);
+            uint8_t  v8 = (c >= max_cov) ? 255u : (uint8_t)((c * 255u + half_cov) >> cov_shift);
+            uint32_t t;
             uint8_t  v4;
             if (use_gamma) v8 = s_cjk_small_gamma_lut[v8];
-            v4 = (uint8_t)(((uint32_t)v8 * 15u + 127u) / 255u);
+            /* Exact division by 255 for all t in [0..65534]: (t + 1 + (t >> 8)) >> 8 */
+            t  = (uint32_t)v8 * 15u + 127u;
+            v4 = (uint8_t)((t + 1u + (t >> 8)) >> 8);
             if ((x & 1u) == 0u) {
                 line_out[x >> 1] = (uint8_t)(v4 << 4);
             } else {
@@ -575,8 +943,12 @@ static void pack_and_emit_strip(gt_nano_ctx_t *ctx,
 
 static int collect_subrows_pass(gt_nano_ctx_t *ctx,
                                 const gt_metrics_cache_t *slot,
+                                const uint8_t *cached_outline,
+                                uint16_t cached_outline_len,
+                                int32_t *active_crossings,
                                 const int32_t *yc_list,
                                 uint16_t subrow_count,
+                                int8_t step_shift,
                                 uint16_t stride,
                                 uint16_t *out_counts,
                                 int *out_overflow)
@@ -586,16 +958,17 @@ static int collect_subrows_pass(gt_nano_ctx_t *ctx,
     int rc;
 
     memset(&sink, 0, sizeof(sink));
-    sink.mode            = GT_SINK_SCANLINE;
-    sink.px_size         = slot->px_size;
-    sink.units_per_em    = ctx->units_per_em;
-    sink.origin_x64      = (int32_t)slot->bearing_x * 64;
-    sink.origin_y_top64  = (int32_t)slot->bearing_y * 64;
-    sink.subrow_count    = subrow_count;
-    sink.crossings_base  = ctx->raster_crossings;
-    sink.crossing_stride = stride;
-    sink.band_y_min      = yc_list[0];
-    sink.band_y_max      = yc_list[0];
+    sink.mode              = GT_SINK_SCANLINE;
+    sink.px_size           = slot->px_size;
+    sink.units_per_em      = ctx->units_per_em;
+    sink.origin_x64        = (int32_t)slot->bearing_x * 64;
+    sink.origin_y_top64    = (int32_t)slot->bearing_y * 64;
+    sink.subrow_count      = subrow_count;
+    sink.subrow_step_shift = step_shift;
+    sink.crossings_base    = active_crossings;
+    sink.crossing_stride   = stride;
+    sink.band_y_min        = yc_list[0];
+    sink.band_y_max        = yc_list[0];
 
     for (s = 0u; s < subrow_count; s++) {
         sink.yc[s] = yc_list[s];
@@ -603,13 +976,18 @@ static int collect_subrows_pass(gt_nano_ctx_t *ctx,
         if (yc_list[s] > sink.band_y_max) sink.band_y_max = yc_list[s];
     }
 
-    rc = emit_glyph_outline(ctx, slot, &sink);
-    if (rc != GT_FONT_OK) return rc;
+    if (cached_outline && cached_outline_len > 0u) {
+        replay_cached_outline_to_sink(ctx, cached_outline, cached_outline_len, &sink);
+        rc = GT_FONT_OK;
+    } else {
+        rc = emit_glyph_outline(ctx, slot, &sink);
+        if (rc != GT_FONT_OK) return rc;
+    }
 
     *out_overflow = (int)sink.crossing_overflow;
     if (!sink.crossing_overflow) {
         for (s = 0u; s < subrow_count; s++) {
-            sort_packed_crossings(ctx->raster_crossings + (uint32_t)s * stride,
+            sort_packed_crossings(active_crossings + (uint32_t)s * stride,
                                   sink.crossing_counts[s]);
             out_counts[s] = sink.crossing_counts[s];
         }
@@ -626,12 +1004,16 @@ int gt_nano_rasterize_gid(gt_nano_ctx_t *ctx,
                           gt_glyph_metrics_t *out_metrics)
 {
     gt_metrics_cache_t *slot = NULL;
-    gt_glyph_metrics_t  local_metrics;
-    uint16_t sub_per_row;
-    uint16_t max_batch_rows;
-    uint16_t y;
-    int      use_gamma;
-    int      rc;
+    const uint8_t      *cached_outline     = NULL;
+    uint16_t            cached_outline_len = 0u;
+    int32_t            *active_crossings;
+    uint16_t            active_crossing_cap;
+    uint16_t            sub_per_row;
+    int8_t              step_shift;
+    uint16_t            max_batch_rows;
+    uint16_t            y;
+    int                 use_gamma;
+    int                 rc;
 
     if (!ctx || px_size == 0u || px_size > GT_NANO_MAX_PX_SIZE) {
         return GT_FONT_ERR_ARG;
@@ -643,15 +1025,38 @@ int gt_nano_rasterize_gid(gt_nano_ctx_t *ctx,
     }
     if (gid >= ctx->num_glyphs) return GT_FONT_ERR_NOT_FOUND;
 
-    rc = gt_nano_get_gid_metrics(ctx, gid, px_size,
-                                 out_metrics ? out_metrics : &local_metrics);
-    if (rc != GT_FONT_OK) return rc;
-
     rc = gt_nano_compute_gid_metrics_and_bbox(ctx, gid, px_size, &slot);
     if (rc != GT_FONT_OK) return rc;
 
+    gt_nano_fill_slot_metrics(ctx, slot, out_metrics);
     if (slot->bbox_w == 0u || slot->bbox_h == 0u || !line_cb) {
         return GT_FONT_OK;
+    }
+
+    /* Reuse already-cached P3 outline if valid, otherwise run 1 cache pass now */
+    if (ctx->cached_outline_gid != gid ||
+        ctx->cached_outline_px != px_size ||
+        ctx->cached_outline_len == 0u) {
+        gt_outline_sink_t csink;
+        rc = run_bbox_and_cache_pass(ctx, slot, &csink);
+        if (rc != GT_FONT_OK) return rc;
+    }
+
+    active_crossings    = ctx->raster_crossings;
+    active_crossing_cap = ctx->mem.raster_crossing_cap;
+
+    if (ctx->cached_outline_gid == gid &&
+        ctx->cached_outline_px == px_size &&
+        ctx->cached_outline_len > 0u) {
+        cached_outline     = ctx->p3_base;
+        cached_outline_len = ctx->cached_outline_len;
+        if ((uint32_t)cached_outline_len > ctx->mem.parse_subr_stack_bytes) {
+            uint32_t spill_b = ((uint32_t)cached_outline_len -
+                                ctx->mem.parse_subr_stack_bytes + 3u) & ~3u;
+            uint16_t spill_n = (uint16_t)(spill_b >> 2);
+            active_crossings    = ctx->raster_crossings + spill_n;
+            active_crossing_cap = (uint16_t)(ctx->mem.raster_crossing_cap - spill_n);
+        }
     }
 
     use_gamma = (ctx->small_cjk_gamma_enable != 0u) &&
@@ -660,15 +1065,19 @@ int gt_nano_rasterize_gid(gt_nano_ctx_t *ctx,
 
     if (fmt == GT_PIXEL_FMT_MONO1) {
         sub_per_row    = 1u;
-        max_batch_rows = (ctx->mem.raster_crossing_cap >= 16u * 18u) ? 16u : 4u;
+        step_shift     = 6; /* step = 64 */
+        max_batch_rows = (active_crossing_cap >= 16u * 14u) ? 16u : 4u;
     } else if (px_size <= 32u) {
         /* 8x vertical oversampling at <=32px for ultra-sharp small CJK horizontal strokes */
         sub_per_row    = 8u;
-        max_batch_rows = (ctx->mem.raster_crossing_cap >= 16u * 18u) ? 2u : 1u;
+        step_shift     = 3; /* step = 8 */
+        max_batch_rows = (active_crossing_cap >= 16u * 14u) ? 2u : 1u;
     } else {
-        /* 4x vertical oversampling at >32px (3 rows = 12 subrows per pass in 8KB) */
+        /* 4x vertical oversampling at >32px (up to 4 rows = 16 subrows per pass) */
         sub_per_row    = GT_NANO_SUBROWS_GRAY;
-        max_batch_rows = (ctx->mem.raster_crossing_cap >= 12u * 24u) ? 3u : 1u;
+        step_shift     = 4; /* step = 16 */
+        max_batch_rows = (active_crossing_cap >= 16u * 16u) ? 4u
+                       : ((active_crossing_cap >= 12u * 16u) ? 3u : 1u);
     }
 
     y = 0u;
@@ -685,11 +1094,11 @@ int gt_nano_rasterize_gid(gt_nano_ctx_t *ctx,
         }
 
         total_subs = (uint16_t)(batch_rows * sub_per_row);
-        stride     = (uint16_t)(ctx->mem.raster_crossing_cap / total_subs);
+        stride     = (uint16_t)(active_crossing_cap / total_subs);
 
         {
-            int32_t step = 64 / (int32_t)sub_per_row;
-            int32_t half = step / 2;
+            int32_t step = 1 << step_shift;
+            int32_t half = step >> 1;
             for (r = 0u; r < batch_rows; r++) {
                 for (s = 0u; s < sub_per_row; s++) {
                     uint16_t idx = (uint16_t)(r * sub_per_row + s);
@@ -699,48 +1108,25 @@ int gt_nano_rasterize_gid(gt_nano_ctx_t *ctx,
         }
 
         /* Tier 1: Multi-row / full-row subrow batch */
-        rc = collect_subrows_pass(ctx, slot, yc_list, total_subs, stride, counts, &overflow);
+        rc = collect_subrows_pass(ctx, slot, cached_outline, cached_outline_len,
+                                  active_crossings, yc_list, total_subs,
+                                  step_shift, stride, counts, &overflow);
         if (rc != GT_FONT_OK) return rc;
 
         /* Tier 2 fallback: Drop to 1 row if multi-row band overflowed */
         if (overflow && batch_rows > 1u) {
             batch_rows = 1u;
             total_subs = sub_per_row;
-            stride     = (uint16_t)(ctx->mem.raster_crossing_cap / total_subs);
-            rc = collect_subrows_pass(ctx, slot, yc_list, total_subs, stride, counts, &overflow);
+            stride     = (uint16_t)(active_crossing_cap / total_subs);
+            rc = collect_subrows_pass(ctx, slot, cached_outline, cached_outline_len,
+                                      active_crossings, yc_list, total_subs,
+                                      step_shift, stride, counts, &overflow);
             if (rc != GT_FONT_OK) return rc;
         }
 
-        if (!overflow) {
-            /* Emit each row in the collected band (horizontally tiled if bbox_w > cover_cap) */
-            for (r = 0u; r < batch_rows; r++) {
-                uint16_t x0 = 0u;
-                while (x0 < slot->bbox_w) {
-                    uint16_t strip_w = (uint16_t)(slot->bbox_w - x0);
-                    if (strip_w > ctx->mem.raster_cover_px_cap) {
-                        strip_w = ctx->mem.raster_cover_px_cap;
-                    }
-                    memset(ctx->raster_cover, 0, (size_t)strip_w * sizeof(uint16_t));
-                    for (s = 0u; s < sub_per_row; s++) {
-                        uint16_t idx = (uint16_t)(r * sub_per_row + s);
-                        accumulate_nonzero_winding_subrow(
-                            ctx->raster_crossings + (uint32_t)idx * stride,
-                            counts[idx], x0, strip_w, ctx->raster_cover);
-                    }
-                    pack_and_emit_strip(ctx, strip_w, fmt, sub_per_row,
-                                        use_gamma, ctx->raster_line_out);
-                    if (line_cb(cb_user, (uint16_t)(y + r), x0, strip_w,
-                                fmt, ctx->raster_line_out) != 0) {
-                        return GT_FONT_ERR_CALLBACK_ABORT;
-                    }
-                    x0 = (uint16_t)(x0 + strip_w);
-                }
-            }
-            y = (uint16_t)(y + batch_rows);
-        } else {
-            /* Tier 3 ultra-dense fallback: 1 subrow per pass using 100% of crossing pool */
+        for (r = 0u; r < (overflow ? 1u : batch_rows); r++) {
             uint16_t x0 = 0u;
-            stride = ctx->mem.raster_crossing_cap;
+            if (overflow) stride = active_crossing_cap;
             while (x0 < slot->bbox_w) {
                 uint16_t strip_w = (uint16_t)(slot->bbox_w - x0);
                 if (strip_w > ctx->mem.raster_cover_px_cap) {
@@ -748,24 +1134,32 @@ int gt_nano_rasterize_gid(gt_nano_ctx_t *ctx,
                 }
                 memset(ctx->raster_cover, 0, (size_t)strip_w * sizeof(uint16_t));
                 for (s = 0u; s < sub_per_row; s++) {
-                    int32_t  step = 64 / (int32_t)sub_per_row;
-                    int32_t  yc1  = (int32_t)y * 64 + (int32_t)s * step + (step / 2);
-                    uint16_t cnt1 = 0u;
-                    int      ov1  = 0;
-                    rc = collect_subrows_pass(ctx, slot, &yc1, 1u, stride, &cnt1, &ov1);
-                    if (rc != GT_FONT_OK) return rc;
-                    accumulate_nonzero_winding_subrow(
-                        ctx->raster_crossings, cnt1, x0, strip_w, ctx->raster_cover);
+                    if (!overflow) {
+                        uint16_t idx = (uint16_t)(r * sub_per_row + s);
+                        accumulate_nonzero_winding_subrow(
+                            active_crossings + (uint32_t)idx * stride,
+                            counts[idx], x0, strip_w, ctx->raster_cover);
+                    } else {
+                        uint16_t cnt1 = 0u;
+                        int      ov1  = 0;
+                        rc = collect_subrows_pass(ctx, slot, cached_outline, cached_outline_len,
+                                                  active_crossings, &yc_list[s], 1u,
+                                                  0, stride, &cnt1, &ov1);
+                        if (rc != GT_FONT_OK) return rc;
+                        accumulate_nonzero_winding_subrow(
+                            active_crossings, cnt1, x0, strip_w, ctx->raster_cover);
+                    }
                 }
                 pack_and_emit_strip(ctx, strip_w, fmt, sub_per_row,
                                     use_gamma, ctx->raster_line_out);
-                if (line_cb(cb_user, y, x0, strip_w, fmt, ctx->raster_line_out) != 0) {
+                if (line_cb(cb_user, (uint16_t)(y + r), x0, strip_w,
+                            fmt, ctx->raster_line_out) != 0) {
                     return GT_FONT_ERR_CALLBACK_ABORT;
                 }
                 x0 = (uint16_t)(x0 + strip_w);
             }
-            y++;
         }
+        y = (uint16_t)(y + (overflow ? 1u : batch_rows));
     }
 
     return GT_FONT_OK;

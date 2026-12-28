@@ -254,8 +254,33 @@ static int hash_scanline_cb(void *user, uint16_t y, uint16_t x0, uint16_t width,
 
 static uint8_t s_work_8k[GT_NANO_WORKBUF_RECOMMENDED + 16];
 static uint8_t s_work_4k[GT_NANO_WORKBUF_MIN];
+#if defined(GT_NANO_DISABLE_CFF)
+static uint8_t s_work_2k_xip[GT_NANO_WORKBUF_XIP_TINY_TTF];
+#endif
 static uint8_t s_micro_ttf[768];
+#if defined(GT_QEMU_HAS_CJK_CFF_HEADER) && !defined(GT_NANO_DISABLE_CFF)
 static uint8_t s_lv_bmp[32 * 32];
+#endif
+
+static void bind_arm_io(gt_nano_config_t *cfg, const rom_font_view_t *view, int use_xip)
+{
+    cfg->font_file_size = view->size;
+    if (use_xip) {
+        cfg->xip_base = view->data;
+        cfg->read_fn  = NULL;
+        cfg->io_user  = NULL;
+    } else {
+        cfg->xip_base = NULL;
+        cfg->read_fn  = rom_read_cb;
+        cfg->io_user  = (void *)view;
+    }
+}
+
+#if defined(GT_NANO_XIP_ONLY)
+#define ARM_DEFAULT_XIP 1
+#else
+#define ARM_DEFAULT_XIP 0
+#endif
 
 static int run_baremetal_verification(void)
 {
@@ -270,7 +295,7 @@ static int run_baremetal_verification(void)
     uint32_t sp_ref;
     uint32_t stack_init_ttf = 0, stack_render_ttf_composite = 0;
     uint32_t stack_init_cff = 0, stack_render_cff_48stroke = 0;
-    uint32_t cff_hash_8k = 0, cff_hash_4k = 0, cff_ink_px = 0;
+    uint32_t cff_hash_8k = 0, cff_ink_px = 0;
     uint32_t unaligned_shift;
 
     /* 1. Force ARM hardware trap on ANY unaligned 16/32-bit memory access! */
@@ -287,10 +312,8 @@ static int run_baremetal_verification(void)
         memset(&cfg, 0, sizeof(cfg));
         cfg.work_buf              = s_work_8k + unaligned_shift;
         cfg.work_buf_size         = GT_NANO_WORKBUF_RECOMMENDED + 8u;
-        cfg.read_fn               = rom_read_cb;
-        cfg.io_user               = &ttf_view;
-        cfg.font_file_size        = ttf_view.size;
         cfg.suppress_upgrade_hint = 1;
+        bind_arm_io(&cfg, &ttf_view, ARM_DEFAULT_XIP);
         rc_init = gt_nano_init(&cfg, &ctx8, &face8);
         if (rc_init != GT_FONT_OK) {
             sh_write0("[FAIL] Unaligned workspace init failed\n");
@@ -315,10 +338,8 @@ static int run_baremetal_verification(void)
     memset(&cfg, 0, sizeof(cfg));
     cfg.work_buf              = s_work_8k;
     cfg.work_buf_size         = GT_NANO_WORKBUF_RECOMMENDED;
-    cfg.read_fn               = rom_read_cb;
-    cfg.io_user               = &ttf_view;
-    cfg.font_file_size        = ttf_view.size;
     cfg.suppress_upgrade_hint = 1;
+    bind_arm_io(&cfg, &ttf_view, ARM_DEFAULT_XIP);
 
     sp_ref = stack_paint_below_sp(&paint_base);
     if (gt_nano_init(&cfg, &ctx8, &face8) != GT_FONT_OK) return 2;
@@ -332,36 +353,71 @@ static int run_baremetal_verification(void)
                                     hash_scanline_cb, &h8, &gm) != GT_FONT_OK) return 3;
     stack_render_ttf_composite = stack_measure_used(sp_ref, paint_base);
 
+    /* Verify 4KB == 8KB AND runtime XIP (0B page cache) == SPI bit-exact on ARM */
     cfg.work_buf      = s_work_4k;
     cfg.work_buf_size = GT_NANO_WORKBUF_MIN;
+    bind_arm_io(&cfg, &ttf_view, 1 /* XIP direct */);
     if (gt_nano_init(&cfg, &ctx4, &face4) != GT_FONT_OK) return 4;
     gt_nano_get_diagnostics(ctx4, &d4);
+    if (d4.mem.io_page_cache_bytes != 0u || d4.mem.io_page_count != 0u) {
+        sh_write0("[FAIL] XIP expected 0B page cache on ARM\n");
+        return 4;
+    }
     h4.fnv_hash = 2166136261u;
     h4.nonzero_pixels = 0;
     if (gt_font_render_glyph_stream(&face4, 0x9F98u, 24u, GT_PIXEL_FMT_GRAY8,
                                     hash_scanline_cb, &h4, &gm) != GT_FONT_OK) return 5;
     if (h4.fnv_hash != h8.fnv_hash) {
-        sh_write0("[FAIL] 4KB != 8KB hash mismatch on ARM composite TTF\n");
+        sh_write0("[FAIL] 4KB XIP != 8KB hash mismatch on ARM composite TTF\n");
         return 6;
     }
 
+#if defined(GT_NANO_DISABLE_CFF)
+    /* Verify 2,048 B (2 KB) extreme Pure-TTF XIP workspace == 8KB bit-exact on ARM */
+    {
+        gt_nano_ctx_t *ctx2 = NULL;
+        gt_font_face_t face2;
+        gt_nano_diagnostics_t d2;
+        hash_sink_t h2;
+        cfg.work_buf      = s_work_2k_xip;
+        cfg.work_buf_size = GT_NANO_WORKBUF_XIP_TINY_TTF;
+        bind_arm_io(&cfg, &ttf_view, 1 /* XIP direct */);
+        if (gt_nano_init(&cfg, &ctx2, &face2) != GT_FONT_OK) {
+            sh_write0("[FAIL] 2KB XIP Pure-TTF init failed on ARM\n");
+            return 7;
+        }
+        gt_nano_get_diagnostics(ctx2, &d2);
+        if (d2.mem.work_buf_total != 2048u || d2.mem.io_page_cache_bytes != 0u || d2.mem.unused_slack_bytes != 0u) {
+            sh_write0("[FAIL] 2KB XIP Pure-TTF ledger invariant failed on ARM\n");
+            return 8;
+        }
+        h2.fnv_hash = 2166136261u;
+        h2.nonzero_pixels = 0;
+        if (gt_font_render_glyph_stream(&face2, 0x9F98u, 24u, GT_PIXEL_FMT_GRAY8,
+                                        hash_scanline_cb, &h2, &gm) != GT_FONT_OK ||
+            h2.fnv_hash != h8.fnv_hash) {
+            sh_write0("[FAIL] 2KB XIP != 8KB hash mismatch on ARM composite TTF\n");
+            return 9;
+        }
+    }
+#endif
+
     /* 4. Real CJK CFF OTF subset test (including 48-stroke U+9F98 '龘', U+9B31 '鬱') */
-#if defined(GT_QEMU_HAS_CJK_CFF_HEADER)
+#if defined(GT_QEMU_HAS_CJK_CFF_HEADER) && !defined(GT_NANO_DISABLE_CFF)
     {
         static const uint32_t test_cps[] = { 0x6C38u, 0x56FDu, 0x9B31u, 0x8D62u, 0x9F98u };
         rom_font_view_t cff_view;
         lv_gt_nano_font_t lv_adapter;
         lv_font_glyph_dsc_t lv_dsc;
-        uint32_t k;
+        uint32_t k, cff_hash_4k = 0;
 
         cff_view.data = g_ci_cjk_cff_otf;
         cff_view.size = (uint32_t)sizeof(g_ci_cjk_cff_otf);
 
         cfg.work_buf               = s_work_8k;
         cfg.work_buf_size          = GT_NANO_WORKBUF_RECOMMENDED;
-        cfg.io_user                = &cff_view;
-        cfg.font_file_size         = cff_view.size;
         cfg.small_cjk_gamma_enable = 1;
+        bind_arm_io(&cfg, &cff_view, ARM_DEFAULT_XIP);
 
         sp_ref = stack_paint_below_sp(&paint_base);
         if (gt_nano_init(&cfg, &ctx8, &face8) != GT_FONT_OK) {
@@ -396,8 +452,10 @@ static int run_baremetal_verification(void)
         if (!lv_adapter.lv_font.get_glyph_dsc(&lv_adapter.lv_font, &lv_dsc, 0x9F98u, 0u)) return 14;
         if (!lv_adapter.lv_font.get_glyph_bitmap(&lv_adapter.lv_font, 0x9F98u)) return 15;
 
+        /* Verify 4KB runtime XIP (0B page cache) == 8KB SPI bit-exact on 48-stroke CJK CID-CFF OTF */
         cfg.work_buf      = s_work_4k;
         cfg.work_buf_size = GT_NANO_WORKBUF_MIN;
+        bind_arm_io(&cfg, &cff_view, 1 /* XIP direct */);
         if (gt_nano_init(&cfg, &ctx4, &face4) != GT_FONT_OK) return 16;
         h4.fnv_hash = 2166136261u;
         h4.nonzero_pixels = 0;
@@ -407,7 +465,7 @@ static int run_baremetal_verification(void)
         }
         cff_hash_4k = h4.fnv_hash;
         if (cff_hash_4k != cff_hash_8k || cff_ink_px == 0u) {
-            sh_write0("[FAIL] 4KB != 8KB hash mismatch on ARM 48-stroke CJK OTF\n");
+            sh_write0("[FAIL] 4KB XIP != 8KB hash mismatch on ARM 48-stroke CJK OTF\n");
             return 18;
         }
     }

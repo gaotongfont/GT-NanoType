@@ -4,7 +4,7 @@
  *
  * gt_nanotype_internal.h
  * Internal data structures, static workspace slicer & streaming outline sink.
- * Pure C99, Cortex-M0 alignment-safe, 0 signed-shift UB, 0 dynamic memory allocation.
+ * Pure C99, strictly zero dynamic memory allocation & zero 64-bit soft division.
  */
 #ifndef GT_NANOTYPE_INTERNAL_H
 #define GT_NANOTYPE_INTERNAL_H
@@ -12,33 +12,41 @@
 #include "gt_nanotype.h"
 #include <string.h>
 
+#if defined(GT_NANO_DISABLE_CFF) && defined(GT_NANO_DISABLE_GLYF)
+#error "GT-NanoType: cannot define both GT_NANO_DISABLE_CFF and GT_NANO_DISABLE_GLYF"
+#endif
+
 /* Fixed constants */
-#define GT_NANO_PAGE_SIZE               128u
-#define GT_NANO_PAGE_SHIFT              7u
-#define GT_NANO_PAGE_MASK               0x7Fu
+#define GT_NANO_PAGE_SIZE            128u
+#define GT_NANO_PAGE_SHIFT           7u
+#define GT_NANO_PAGE_MASK            0x7Fu
 
-#define GT_NANO_CFF_MAX_OPS             48u
-#define GT_NANO_CFF_MAX_SUBR_DEPTH      10u
-#define GT_NANO_CFF_TRANSIENT_4K        16u
-#define GT_NANO_CFF_TRANSIENT_8K        32u
+#define GT_NANO_CFF_MAX_OPS          48u
+#define GT_NANO_CFF_MAX_SUBR_DEPTH   10u
+#define GT_NANO_CFF_TRANSIENT_4K     16u
+#define GT_NANO_CFF_TRANSIENT_8K     32u
 
-#define GT_NANO_SUBROWS_GRAY            4u
-#define GT_NANO_MAX_BAND_SUBROWS        16u  /* Up to 2 rows x 8 subrows (or 16 mono rows) per pass */
-#define GT_NANO_FLAT_TOL_FP6            16   /* 0.25 px flatness in 26.6 subpixels */
-#define GT_NANO_MAX_PX_SIZE             2048u
+#define GT_NANO_SUBROWS_GRAY         4u
+#define GT_NANO_MAX_BAND_SUBROWS     16u  /* Up to 4 pixel rows x 4 subrows (or 2x8 / 16x1) per pass */
+#define GT_NANO_FLAT_TOL_FP6         16   /* 0.25 px flatness in 26.6 subpixels */
+#define GT_NANO_MAX_PX_SIZE          2048u
 
 /* Commercial GT-AtomType uncompressed Flash ROM reference sizes (bytes) */
-#define GT_ATOMTYPE_GB2312_REF_BYTES    434790u
-#define GT_ATOMTYPE_GBK_REF_BYTES       1048576u
+#define GT_ATOMTYPE_GB2312_REF_BYTES 434790u
+#define GT_ATOMTYPE_GBK_REF_BYTES    1048576u
 
 /*
- * Byte-by-byte big-endian decode helpers.
- * Safe at ANY byte offset on ARMv6-M (Cortex-M0 / Cortex-M0+) where unaligned
- * LDRH / LDR pointer dereferences trigger a HardFault.
+ * Big-endian & little-endian unaligned decode/encode helpers.
+ * Byte-wise `volatile` access prevents ARMv7-M compilers (`-munaligned-access`)
+ * from coalescing odd-offset page-slice / contour-cache reads into unaligned
+ * `LDRH`/`STRH`/`LDR`, guaranteeing 0 faults even under `SCB->CCR.UNALIGN_TRP = 1`.
  */
 static inline uint16_t gt_be16(const uint8_t *p)
 {
-    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+    const volatile uint8_t *vp = (const volatile uint8_t *)p;
+    uint16_t b0 = vp[0];
+    uint16_t b1 = vp[1];
+    return (uint16_t)((b0 << 8) | b1);
 }
 
 static inline int16_t gt_bes16(const uint8_t *p)
@@ -48,18 +56,41 @@ static inline int16_t gt_bes16(const uint8_t *p)
 
 static inline uint32_t gt_be24(const uint8_t *p)
 {
-    return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | (uint32_t)p[2];
+    const volatile uint8_t *vp = (const volatile uint8_t *)p;
+    uint32_t b0 = vp[0];
+    uint32_t b1 = vp[1];
+    uint32_t b2 = vp[2];
+    return (b0 << 16) | (b1 << 8) | b2;
 }
 
 static inline uint32_t gt_be32(const uint8_t *p)
 {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] << 8)  | (uint32_t)p[3];
+    const volatile uint8_t *vp = (const volatile uint8_t *)p;
+    uint32_t b0 = vp[0];
+    uint32_t b1 = vp[1];
+    uint32_t b2 = vp[2];
+    uint32_t b3 = vp[3];
+    return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3;
 }
 
 static inline int32_t gt_bes32(const uint8_t *p)
 {
     return (int32_t)gt_be32(p);
+}
+
+static inline uint16_t gt_le16(const uint8_t *p)
+{
+    const volatile uint8_t *vp = (const volatile uint8_t *)p;
+    uint16_t b0 = vp[0];
+    uint16_t b1 = vp[1];
+    return (uint16_t)(b0 | (b1 << 8));
+}
+
+static inline void gt_put_le16(uint8_t *p, uint16_t v)
+{
+    volatile uint8_t *vp = (volatile uint8_t *)p;
+    vp[0] = (uint8_t)(v & 0xFFu);
+    vp[1] = (uint8_t)((v >> 8) & 0xFFu);
 }
 
 /*
@@ -106,6 +137,23 @@ static inline int32_t gt_sar64_floor(int64_t v, uint32_t shift)
         uint64_t q   = (mag + ((1ULL << shift) - 1ULL)) >> shift;
         return (int32_t)(0u - (uint32_t)q);
     }
+}
+
+/*
+ * Exact unsigned 64-by-32 division without calling libgcc `__aeabi_uldivmod` /
+ * `__aeabi_ldivmod` on 32-bit ARM Cortex-M. Fast-paths 32-bit numerators inline
+ * directly to single-instruction hardware `UDIV`, delegating rare >32-bit numerators
+ * to a single shared helper in `gt_nanotype_core.c` (0 code bloat).
+ */
+uint64_t gt_nano_u64_div_u32_slow(uint64_t num, uint32_t den);
+
+static inline uint64_t gt_u64_div_u32(uint64_t num, uint32_t den)
+{
+    if (den == 0u) return 0ULL;
+    if ((num >> 32) == 0ULL) {
+        return (uint64_t)((uint32_t)num / den);
+    }
+    return gt_nano_u64_div_u32_slow(num, den);
 }
 
 /* 26.6 subpixel point */
@@ -202,6 +250,8 @@ typedef struct {
     int32_t             cur_y_fp16;   /* 16.16 design units */
     int32_t             first_x_fp16; /* 16.16 design units */
     int32_t             first_y_fp16; /* 16.16 design units */
+    gt_pt26_6_t         cur_pt;       /* Cached transformed 26.6 current vertex */
+    gt_pt26_6_t         first_pt;     /* Cached transformed 26.6 subpath start vertex */
 } gt_cff_vm_t;
 
 /* Iterative Bezier subdivision frame (shared by Quadratic & Cubic) */
@@ -209,22 +259,24 @@ typedef struct {
     gt_pt26_6_t p0;
     gt_pt26_6_t p1;
     gt_pt26_6_t p2;
-    gt_pt26_6_t p3; /* Unused for quadratic */
+#if !defined(GT_NANO_DISABLE_CFF)
+    gt_pt26_6_t p3; /* Cubic endpoint (omitted in pure-TTF builds to save RAM) */
+#endif
     uint16_t    depth;
     uint16_t    is_cubic;
-} gt_bezier_frame_t;     /* 36 bytes */
+} gt_bezier_frame_t;
 
 /* -------- Partition 4: Streaming Scanline Rasterizer & Outline Sink ---- */
 typedef enum {
-    GT_SINK_BBOX     = 0, /* Pass 0: analytical tight curve bounding box */
-    GT_SINK_SCANLINE = 1  /* Pass 1..N: subrow scanline intersection collector */
+    GT_SINK_BBOX           = 0, /* Pass 0: analytical tight curve bounding box */
+    GT_SINK_SCANLINE       = 1, /* Pass 1..N: subrow scanline intersection collector */
+    GT_SINK_BBOX_AND_CACHE = 2  /* Single-pass tight bbox + compact 26.6 contour cache */
 } gt_sink_mode_t;
 
 typedef struct {
     gt_sink_mode_t mode;
 
     /* Font design units (16.16) -> 26.6 subpixel scaling state */
-    int32_t        scale_fp16;
     uint16_t       px_size;
     uint16_t       units_per_em;
 
@@ -238,6 +290,19 @@ typedef struct {
     int32_t        bbox_xmax;
     int32_t        bbox_ymax;
     uint8_t        bbox_has_geometry;
+
+    /* Compact 26.6 flattened contour delta cache state (staged in P4 -> relocated to P3) */
+    uint8_t        cache_overflow;
+    uint8_t        cache_chain_open;
+    int8_t         subrow_step_shift;
+    uint8_t       *cache_buf;
+    uint16_t       cache_cap;
+    uint16_t       cache_pos;
+    uint16_t       cache_chain_hdr_pos;
+    int16_t        cache_chain_ymin;
+    int16_t        cache_chain_ymax;
+    int16_t        cache_prev_x;
+    int16_t        cache_prev_y;
 
     /* Pass 1 multi-subrow intersection collector (bitmap top-down 26.6 coords) */
     uint16_t       subrow_count;
@@ -260,11 +325,14 @@ typedef struct {
     uint32_t next_pos;      /* File offset immediately following this INDEX */
 } gt_cff_index_t;
 
-/* ---------------- Main Engine Context (8B-aligned Base of work_buf) ---- */
+/* ---------------- Main Engine Context (Offset 0 of work_buf) ----------- */
 struct gt_nano_ctx_s {
     /* Configuration & callbacks */
+    const uint8_t         *xip_base;
+#if !defined(GT_NANO_XIP_ONLY)
     gt_io_read_fn_t        read_fn;
     void                  *io_user;
+#endif
     gt_log_fn_t            log_fn;
     void                  *log_user;
     uint32_t               font_file_size;
@@ -273,6 +341,12 @@ struct gt_nano_ctx_s {
     uint8_t                is_cid_cff;
     uint8_t                loca_is_32;
     uint8_t                lsb_at_x0;    /* head.flags bit 1 (0x0002) */
+    uint8_t                _pad_hdr;
+#if !defined(GT_NANO_XIP_ONLY)
+    uint16_t               mru_page_slot;/* O(1) MRU page shortcut (0xFFFFu = none) */
+#else
+    uint16_t               _pad_xip;
+#endif
 
     /* SFNT table offsets & lengths */
     uint32_t               tbl_head_off, tbl_head_len;
@@ -299,7 +373,8 @@ struct gt_nano_ctx_s {
     uint32_t               cmap_sub_len;
     uint32_t               cmap_entry_count; /* segCount (fmt 4) or numGroups (fmt 12) */
 
-    /* CFF global structures (file-absolute offsets) */
+#if !defined(GT_NANO_DISABLE_CFF)
+    /* CFF global structures (file-absolute offsets; omitted when GT_NANO_DISABLE_CFF) */
     gt_cff_index_t         cff_charstrings;
     gt_cff_index_t         cff_gsubrs;
     gt_cff_index_t         cff_fdarray;
@@ -307,31 +382,40 @@ struct gt_nano_ctx_s {
     uint16_t               _pad_cff;
     uint32_t               cff_fdselect_off;
     gt_cff_fd_cache_t      cff_noncid_fd;    /* Direct Private/LSubr info for non-CID CFF */
+#endif
 
-    /* 8-byte aligned Partition pointers inside `work_buf` */
+    /* Partition pointers inside `work_buf` */
+#if !defined(GT_NANO_XIP_ONLY)
     gt_page_tag_t         *page_tags;
     uint8_t               *page_data;
+#endif
     gt_cmap_guide_t       *cmap_guides;
     gt_cmap_lru_t         *cmap_lru;
     gt_metrics_cache_t    *metrics_lru;
     gt_cff_fd_cache_t     *cff_fd_lru;
+    uint8_t               *p3_base;          /* Start of Partition 3 (contiguous before raster_crossings) */
     gt_ttf_comp_frame_t   *comp_stack;
     gt_cff_vm_t           *cff_vm;
     gt_bezier_frame_t     *bezier_stack;
     uint8_t               *parse_scratch;    /* 32 B staging buffer */
+    int32_t               *raster_crossings; /* Start of Partition 4 (immediately follows Partition 3) */
     uint16_t              *raster_cover;
     uint8_t               *raster_line_out;
-    int32_t               *raster_crossings;
 
-    /* Monotonic LRU clock & exact memory ledger */
+    /* Monotonic LRU clock, 1-glyph relocated P3 contour cache & exact memory ledger */
     uint32_t               lru_clock;
+    uint32_t               cached_outline_gid; /* 0xFFFFFFFFu = empty */
+    uint16_t               cached_outline_px;
+    uint16_t               cached_outline_len;
     gt_nano_mem_layout_t   mem;
 
     /* Diagnostics counters */
     uint64_t               stat_io_calls;
     uint64_t               stat_io_bytes;
+#if !defined(GT_NANO_XIP_ONLY)
     uint64_t               stat_page_hits;
     uint64_t               stat_page_misses;
+#endif
     uint64_t               stat_cmap_hits;
     uint64_t               stat_cmap_misses;
     uint64_t               stat_metrics_hits;
@@ -344,11 +428,67 @@ struct gt_nano_ctx_s {
 
 /* Internal cross-module functions */
 
-/* Cached byte/block reader over Partition 1 I/O Page Cache */
+/* Cached byte/block/slice reader over Partition 1 I/O Page Cache */
+const uint8_t *gt_nano_peek_page(gt_nano_ctx_t *ctx,
+                                 uint32_t offset,
+                                 uint32_t *out_avail,
+                                 uint16_t *out_slot);
 int gt_nano_read_bytes(gt_nano_ctx_t *ctx, uint32_t offset, void *dst, uint32_t len);
 int gt_nano_read_u8(gt_nano_ctx_t *ctx, uint32_t offset, uint8_t *out_v);
 int gt_nano_read_be16(gt_nano_ctx_t *ctx, uint32_t offset, uint16_t *out_v);
 int gt_nano_read_be32(gt_nano_ctx_t *ctx, uint32_t offset, uint32_t *out_v);
+
+#if defined(GT_NANO_XIP_ONLY)
+#define GT_NANO_INIT_SLOT(ctx) (0u)
+#else
+#define GT_NANO_INIT_SLOT(ctx) ((ctx)->mru_page_slot)
+#endif
+
+/* O(1) inline XIP / MRU page fast-path readers */
+static inline int gt_nano_fast_u8(gt_nano_ctx_t *ctx, uint32_t offset, uint8_t *out_v)
+{
+#if defined(GT_NANO_XIP_ONLY)
+    if (offset >= ctx->font_file_size) return GT_FONT_ERR_IO;
+    *out_v = ctx->xip_base[offset];
+    return GT_FONT_OK;
+#else
+    uint32_t page_idx = offset >> GT_NANO_PAGE_SHIFT;
+    uint32_t in_page  = offset & GT_NANO_PAGE_MASK;
+    uint16_t slot     = ctx->mru_page_slot;
+    if (slot < ctx->mem.io_page_count &&
+        ctx->page_tags[slot].page_idx == page_idx &&
+        in_page < ctx->page_tags[slot].valid_len) {
+        ctx->stat_page_hits++;
+        *out_v = ctx->page_data[((uint32_t)slot << GT_NANO_PAGE_SHIFT) + in_page];
+        return GT_FONT_OK;
+    }
+    return gt_nano_read_u8(ctx, offset, out_v);
+#endif
+}
+
+static inline int gt_nano_fast_be16(gt_nano_ctx_t *ctx, uint32_t offset, uint16_t *out_v)
+{
+#if defined(GT_NANO_XIP_ONLY)
+    if (offset > ctx->font_file_size || 2u > ctx->font_file_size - offset) {
+        return GT_FONT_ERR_IO;
+    }
+    *out_v = gt_be16(ctx->xip_base + offset);
+    return GT_FONT_OK;
+#else
+    uint32_t page_idx = offset >> GT_NANO_PAGE_SHIFT;
+    uint32_t in_page  = offset & GT_NANO_PAGE_MASK;
+    uint16_t slot     = ctx->mru_page_slot;
+    if (slot < ctx->mem.io_page_count &&
+        ctx->page_tags[slot].page_idx == page_idx &&
+        in_page + 2u <= ctx->page_tags[slot].valid_len) {
+        const uint8_t *p = ctx->page_data + ((uint32_t)slot << GT_NANO_PAGE_SHIFT) + in_page;
+        ctx->stat_page_hits++;
+        *out_v = gt_be16(p);
+        return GT_FONT_OK;
+    }
+    return gt_nano_read_be16(ctx, offset, out_v);
+#endif
+}
 
 /* Raw unscaled hmtx query */
 int gt_nano_read_hmtx_raw(gt_nano_ctx_t *ctx, uint32_t gid,
@@ -374,6 +514,8 @@ int gt_nano_glyf_emit_glyph(gt_nano_ctx_t *ctx, uint32_t gid,
 gt_pt26_6_t gt_nano_transform_pt(const gt_outline_sink_t *sink,
                                  const gt_affine2d_t *xfm,
                                  int32_t fx_fp16, int32_t fy_fp16);
+gt_pt26_6_t gt_nano_transform_pt_identity(const gt_outline_sink_t *sink,
+                                          int32_t fx_fp16, int32_t fy_fp16);
 int gt_nano_sink_line(gt_nano_ctx_t *ctx, gt_outline_sink_t *sink,
                       gt_pt26_6_t p0, gt_pt26_6_t p1);
 int gt_nano_sink_quad(gt_nano_ctx_t *ctx, gt_outline_sink_t *sink,
@@ -381,8 +523,13 @@ int gt_nano_sink_quad(gt_nano_ctx_t *ctx, gt_outline_sink_t *sink,
 int gt_nano_sink_cubic(gt_nano_ctx_t *ctx, gt_outline_sink_t *sink,
                        gt_pt26_6_t p0, gt_pt26_6_t p1,
                        gt_pt26_6_t p2, gt_pt26_6_t p3);
+void gt_nano_sink_finish_cache(gt_outline_sink_t *sink);
 
 /* Scanline rasterizer & tight bbox pass */
+void gt_nano_fill_slot_metrics(const gt_nano_ctx_t *ctx,
+                               const gt_metrics_cache_t *slot,
+                               gt_glyph_metrics_t *out_metrics);
+
 int gt_nano_compute_gid_metrics_and_bbox(gt_nano_ctx_t *ctx,
                                          uint32_t gid,
                                          uint16_t px_size,
