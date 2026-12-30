@@ -14,7 +14,7 @@
 
 **English** | **[简体中文](./README_zh.md)** | **[GitHub](https://github.com/gaotongfont/GT-NanoType)** | **[Gitee Mirror (国内镜像)](https://gitee.com/genitop/gt-nanotype)**
 
-`GT-NanoType` is a deterministic, clean-room embedded vector font rasterizer engineered in pure C99 by **Genitop (高通字库)** for resource-constrained microcontrollers, RTOS devices, and HMI panels.
+`GT-NanoType` is a deterministic, clean-room embedded vector font rasterizer engineered in pure C99 by **[Shenzhen Genitop Semiconductor Co., Ltd.](https://www.gaotongfont.cn) (Genitop / 高通字库)** for resource-constrained microcontrollers, RTOS devices, and HMI panels.
 
 Hand it a fixed static array—as small as **`2 KB` (`2,048 B`) for Pure-TTF XIP**, **`3 KB` (`3,072 B`) for Pure-TTF SPI**, **`4 KB` (`4,096 B`) Dual-Format Minimum**, or **`8 KB` (`8,192 B`) Golden Default**—and an unmodified `.ttf`, `.otf`, or `.ttc` file (including **CID-keyed CFF cubic Bézier CJK fonts like `SourceHanSansCN-Regular.otf`**), and render crisp grayscale typography across arbitrary pixel sizes (`12px` to `256px+`) with **zero `malloc`/`realloc`/`free`**, **zero floating-point instructions**, **zero `.bss` globals**, and **zero C recursion**.
 
@@ -389,3 +389,17 @@ lv_obj_set_style_text_font(label, &s_ui_font_24.lv_font, 0);
 
 **Need to benchmark `GT-AtomType` on your board today?**
 Grab our **No-NDA 200-Glyph On-Target Evaluation Kit** (includes 200 high-frequency Hanzi + ASCII `.bin` and Cortex-M / RISC-V evaluation static libraries) to measure exact `.map` footprint, `256px` curve quality, and SPI scroll smoothness on your own hardware before talking to sales.
+
+---
+
+## Origin & Maintainer
+
+**GT-NanoType** is engineered and open-sourced under the `Apache-2.0` license by **Shenzhen Genitop Semiconductor Co., Ltd.** (**深圳高通半导体有限公司**, brand **Genitop / 高通字库**, website: [www.gaotongfont.cn](https://www.gaotongfont.cn)).
+
+With over 30 years of deep focus on Chinese and multilingual embedded display technologies, the Genitop team spans from embedded standard font ICs (`GT20 / GT23 / GT30 / GT60` series bitmap, grayscale, and vector font chips covering 180+ global languages) to the MCU-oriented `GT-HMI` GUI framework and font development toolchains. Our solutions widely serve **consumer electronics, smart home appliances, industrial control, medical instruments, automotive & two-wheeler clusters, commercial equipment (POS / ticketing / smart logistics terminals), and wearables**. Through years of collaborating with frontline embedded hardware engineers, we know firsthand the real-world pain of rendering crisp typography and UI graphics inside a few kilobytes of MCU SRAM over external SPI NOR Flash.
+
+That is why we open-sourced this production-hardened, **pure C99, zero-malloc (`0 malloc`), zero-float (`0 float`) embedded vector font engine** with no artificial limits—with sibling zero-heap embedded engines (`GT-NanoSVG` for color vector SVG rendering and `GT-NanoPix` for PSRAM-free lossless UI bitmaps) also in progressive open-source preparation. We hope `GT-NanoType` helps embedded and GUI developers avoid heap fragmentation and Flash budget surprises. Issues and pull requests from the community are warmly welcome:
+
+- **GitHub Repository**: [https://github.com/gaotongfont/GT-NanoType](https://github.com/gaotongfont/GT-NanoType)
+- **Gitee Mirror**: [https://gitee.com/genitop/gt-nanotype](https://gitee.com/genitop/gt-nanotype)
+- **Official Website & Embedded Font / GUI Resources**: [https://www.gaotongfont.cn](https://www.gaotongfont.cn)

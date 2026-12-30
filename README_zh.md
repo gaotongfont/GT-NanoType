@@ -14,7 +14,7 @@
 
 **[English](./README.md)** | **简体中文** | **[GitHub 主仓](https://github.com/gaotongfont/GT-NanoType)** | **[Gitee 国内高速镜像](https://gitee.com/genitop/gt-nanotype)**
 
-`GT-NanoType` 是由 **高通字库（Genitop）** 以纯 C99 净室架构面向无 MMU 单片机（MCU）、RTOS 实时系统与工业/消费级彩屏 HMI 打造的轻量级开源矢量字体渲染引擎。
+`GT-NanoType` 是由 **[深圳高通半导体有限公司](https://www.gaotongfont.cn)（Genitop · 高通字库）** 以纯 C99 净室研发并开源维护、面向无 MMU 单片机（MCU）、RTOS 实时系统与工业/消费级彩屏 HMI 打造的轻量级嵌入式矢量字体渲染引擎。
 
 只需在 `.bss` 段划出一块固定静态数组——低至 **`2 KB`（`2,048 B`，纯 TTF XIP 直读）**、**`3 KB`（`3,072 B`，纯 TTF SPI）**、**`4 KB`（`4,096 B`，TTF+OTF 双引擎极限）** 或 **`8 KB`（`8,192 B`，黄金推荐档）**——无需任何格式转换即可**直接加载原版 `.ttf`、`.otf` 与 `.ttc` 字体文件（原生支持 `SourceHanSansCN-Regular.otf` 思源黑体、思源宋体、阿里普惠体等 CID-keyed CFF 三次贝塞尔曲线字库）**，全程 **0 次 `malloc / realloc / free`、0 浮点指令、0 字节全局 `.bss`、0 层 C 函数递归**，并在 ARM Cortex-M0+ QEMU 硬件非对齐陷阱（`SCB->CCR.UNALIGN_TRP = 1`）下全量通过验证，彻底终结嵌入式矢量字库的内存碎片与死机隐患。
 
@@ -384,3 +384,17 @@ lv_obj_set_style_text_font(label, &s_ui_font_24.lv_font, 0);
 
 **想在自己的目标开发板上先跑真数据？**
 无需漫长商务流程，欢迎直接获取 **《免门槛 200 高频汉字 `GT-AtomType` 实机体验评估包》**（含 200 高频汉字 + 英文数字 `.bin` 及主流 MCU 预编译评估库），在您的板卡上亲手测出 `.map` 资源占用、`256px` 大字曲线画质与 SPI 滚屏表现！
+
+---
+
+## 项目渊源与维护团队
+
+**GT-NanoType** 由 **深圳高通半导体有限公司**（**Shenzhen Genitop Semiconductor Co., Ltd.**，品牌简称 **高通字库 / GENITOP**，官网：[www.gaotongfont.cn](https://www.gaotongfont.cn)）研发并以 `Apache-2.0` 协议开源维护。
+
+高通团队长期深耕嵌入式汉字与多语种信息显示技术——从早期的中文汉显与嵌入式标准字库芯片（`GT20 / GT23 / GT30 / GT60` 系列点阵、灰度与矢量字库 IC，覆盖全球 180+ 语言），到面向 MCU 的嵌入式人机交互 GUI 框架（`GT-HMI`）与字库开发工具链。产品与方案广泛服务于**消费电子、智能小家电、工业控制、医疗仪器、车载与两轮车仪表、商用设备（金融 POS / 打票终端 / 智慧物流）及智能穿戴**等领域。在多年与一线硬件工程师协作的过程中，我们深知小资源单片机在几 KB SRAM 与外挂 SPI NOR Flash 上做高清字体与 UI 渲染的真实痛点。
+
+因此，我们将这套在工程实践中打磨出的**纯 C99、零动态内存（0 `malloc`）、零浮点（0 `float`）嵌入式矢量字库引擎**无保留开源（同系零堆嵌入式彩色 SVG 引擎 `GT-NanoSVG` 与免 PSRAM 无损 UI 位图引擎 `GT-NanoPix` 亦在陆续开源推进中），希望能帮更多嵌入式与 GUI 开发者少踩内存碎片与存储爆仓的坑，欢迎社区提交 Issue 与 PR 共同打磨：
+
+- **GitHub 主仓**：[https://github.com/gaotongfont/GT-NanoType](https://github.com/gaotongfont/GT-NanoType)
+- **Gitee 国内镜像**：[https://gitee.com/genitop/gt-nanotype](https://gitee.com/genitop/gt-nanotype)
+- **官方网站与更多嵌入式字库/GUI 资源**：[https://www.gaotongfont.cn](https://www.gaotongfont.cn)

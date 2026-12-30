@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use GT-NanoType in your embedded product, benchmark, or research, please cite it as below."
+title: "GT-NanoType"
+type: software
+authors:
+  - name: "Shenzhen Genitop Semiconductor Co., Ltd. (深圳高通半导体有限公司 / Genitop)"
+    website: "https://www.gaotongfont.cn"
+repository-code: "https://github.com/gaotongfont/GT-NanoType"
+url: "https://www.gaotongfont.cn"
+license: Apache-2.0
+keywords:
+  - embedded
+  - vector-font
+  - truetype
+  - opentype
+  - cff
+  - cjk
+  - zero-malloc
+  - cortex-m
+  - lvgl
+  - genitop
