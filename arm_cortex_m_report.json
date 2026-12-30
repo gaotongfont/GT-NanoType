@@ -1,0 +1,1027 @@
+{
+  "toolchain": "arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009",
+  "cortex_m0plus_profiles": {
+    "ttf_xip": {
+      "label": "Pure-TTF XIP (`-DGT_NANO_DISABLE_CFF -DGT_NANO_XIP_ONLY`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_CFF",
+        "-DGT_NANO_XIP_ONLY"
+      ],
+      "unlinked_obj_sum_bytes": 14287,
+      "linked_production_rom_bytes": 15148,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": false,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 4812,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5557,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 2882,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 2882,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 18,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 18,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5038,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5294,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 536,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 536,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "__aeabi_idiv",
+        "__aeabi_lmul",
+        "__aeabi_uidiv",
+        "__aeabi_uidivmod",
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "ttf_dual": {
+      "label": "Pure-TTF SPI+XIP (`-DGT_NANO_DISABLE_CFF`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_CFF"
+      ],
+      "unlinked_obj_sum_bytes": 15417,
+      "linked_production_rom_bytes": 16356,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": false,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 5588,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 6333,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 3228,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 3228,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 18,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 18,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5046,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5302,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 536,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 536,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "__aeabi_idiv",
+        "__aeabi_lmul",
+        "__aeabi_uidiv",
+        "__aeabi_uidivmod",
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "otf_xip": {
+      "label": "Pure-OTF XIP (`-DGT_NANO_DISABLE_GLYF -DGT_NANO_XIP_ONLY`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_GLYF",
+        "-DGT_NANO_XIP_ONLY"
+      ],
+      "unlinked_obj_sum_bytes": 17353,
+      "linked_production_rom_bytes": 18032,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": false,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 4862,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5607,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 12,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 12,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5682,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5682,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5260,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5516,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 536,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 536,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "__aeabi_idiv",
+        "__aeabi_lmul",
+        "__aeabi_uidiv",
+        "__aeabi_uidivmod",
+        "__gnu_thumb1_case_uhi",
+        "__gnu_thumb1_case_uqi",
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "otf_dual": {
+      "label": "Pure-OTF SPI+XIP (`-DGT_NANO_DISABLE_GLYF`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_GLYF"
+      ],
+      "unlinked_obj_sum_bytes": 18439,
+      "linked_production_rom_bytes": 19132,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": false,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 5696,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 6441,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 12,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 12,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5938,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5938,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5256,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5512,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 536,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 536,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "__aeabi_idiv",
+        "__aeabi_lmul",
+        "__aeabi_uidiv",
+        "__aeabi_uidivmod",
+        "__gnu_thumb1_case_uhi",
+        "__gnu_thumb1_case_uqi",
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "full_xip": {
+      "label": "Full TTF+OTF XIP (`-DGT_NANO_XIP_ONLY`)",
+      "macros": [
+        "-DGT_NANO_XIP_ONLY"
+      ],
+      "unlinked_obj_sum_bytes": 20865,
+      "linked_production_rom_bytes": 21820,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": false,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 4954,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5699,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 2886,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 2886,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5682,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5682,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5806,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 6062,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 536,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 536,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "__aeabi_idiv",
+        "__aeabi_lmul",
+        "__aeabi_uidiv",
+        "__aeabi_uidivmod",
+        "__gnu_thumb1_case_uhi",
+        "__gnu_thumb1_case_uqi",
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "full_dual": {
+      "label": "Full TTF+OTF SPI+XIP (Default)",
+      "macros": [],
+      "unlinked_obj_sum_bytes": 22259,
+      "linked_production_rom_bytes": 23228,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": false,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 5736,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 6481,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 3246,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 3246,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5938,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5938,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5802,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 6058,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 536,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 536,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "__aeabi_idiv",
+        "__aeabi_lmul",
+        "__aeabi_uidiv",
+        "__aeabi_uidivmod",
+        "__gnu_thumb1_case_uhi",
+        "__gnu_thumb1_case_uqi",
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    }
+  },
+  "cortex_m4_profiles": {
+    "ttf_xip": {
+      "label": "Pure-TTF XIP (`-DGT_NANO_DISABLE_CFF -DGT_NANO_XIP_ONLY`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_CFF",
+        "-DGT_NANO_XIP_ONLY"
+      ],
+      "unlinked_obj_sum_bytes": 13355,
+      "linked_production_rom_bytes": 13648,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": true,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 4416,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5161,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 2718,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 2718,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 18,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 18,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 4692,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 4948,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 510,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 510,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "ttf_dual": {
+      "label": "Pure-TTF SPI+XIP (`-DGT_NANO_DISABLE_CFF`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_CFF"
+      ],
+      "unlinked_obj_sum_bytes": 14431,
+      "linked_production_rom_bytes": 14788,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": true,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 5206,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5951,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 3002,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 3002,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 18,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 18,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 4694,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 4950,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 510,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 510,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "otf_xip": {
+      "label": "Pure-OTF XIP (`-DGT_NANO_DISABLE_GLYF -DGT_NANO_XIP_ONLY`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_GLYF",
+        "-DGT_NANO_XIP_ONLY"
+      ],
+      "unlinked_obj_sum_bytes": 16565,
+      "linked_production_rom_bytes": 16736,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": true,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 4472,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5217,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 12,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 12,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5654,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5654,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 4916,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5172,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 510,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 510,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "otf_dual": {
+      "label": "Pure-OTF SPI+XIP (`-DGT_NANO_DISABLE_GLYF`)",
+      "macros": [
+        "-DGT_NANO_DISABLE_GLYF"
+      ],
+      "unlinked_obj_sum_bytes": 17533,
+      "linked_production_rom_bytes": 17740,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": true,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 5206,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5951,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 12,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 12,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5888,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5888,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 4916,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5172,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 510,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 510,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "full_xip": {
+      "label": "Full TTF+OTF XIP (`-DGT_NANO_XIP_ONLY`)",
+      "macros": [
+        "-DGT_NANO_XIP_ONLY"
+      ],
+      "unlinked_obj_sum_bytes": 19883,
+      "linked_production_rom_bytes": 20244,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": true,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 4552,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 5297,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 2718,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 2718,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5654,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5654,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5448,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5704,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 510,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 510,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    },
+    "full_dual": {
+      "label": "Full TTF+OTF SPI+XIP (Default)",
+      "macros": [],
+      "unlinked_obj_sum_bytes": 21135,
+      "linked_production_rom_bytes": 21528,
+      "engine_data_bytes": 0,
+      "engine_bss_bytes": 0,
+      "zero_heap": true,
+      "zero_float": true,
+      "zero_softdiv64": true,
+      "modules": {
+        "core": {
+          "source": "src/gt_nanotype_core.c",
+          "text_bytes": 5282,
+          "rodata_bytes": 745,
+          "flash_total_bytes": 6027,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "glyf": {
+          "source": "src/gt_nanotype_glyf.c",
+          "text_bytes": 3006,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 3006,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "cff": {
+          "source": "src/gt_nanotype_cff.c",
+          "text_bytes": 5888,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 5888,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "raster": {
+          "source": "src/gt_nanotype_raster.c",
+          "text_bytes": 5448,
+          "rodata_bytes": 256,
+          "flash_total_bytes": 5704,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        },
+        "lvgl": {
+          "source": "adapters/lvgl/lv_gt_nanotype.c",
+          "text_bytes": 510,
+          "rodata_bytes": 0,
+          "flash_total_bytes": 510,
+          "data_bytes": 0,
+          "bss_bytes": 0
+        }
+      },
+      "external_undefined_symbols": [
+        "gt_font_render_glyph_to_buffer",
+        "gt_nano_cff_emit_glyph",
+        "gt_nano_cff_get_charstring_span",
+        "gt_nano_cff_init",
+        "gt_nano_compute_gid_metrics_and_bbox",
+        "gt_nano_fill_slot_metrics",
+        "gt_nano_glyf_emit_glyph",
+        "gt_nano_glyf_get_span",
+        "gt_nano_init",
+        "gt_nano_peek_page",
+        "gt_nano_rasterize_gid",
+        "gt_nano_read_be16",
+        "gt_nano_read_be32",
+        "gt_nano_read_bytes",
+        "gt_nano_read_hmtx_raw",
+        "gt_nano_read_u8",
+        "gt_nano_sink_cubic",
+        "gt_nano_sink_line",
+        "gt_nano_sink_quad",
+        "gt_nano_transform_pt",
+        "gt_nano_transform_pt_identity",
+        "gt_nano_u64_div_u32_slow",
+        "memcpy",
+        "memmove",
+        "memset"
+      ]
+    }
+  },
+  "qemu_full_dual_execution": {
+    "arch": "ARMv6-M Cortex-M0+ Thumb-1 machine code (QEMU mps2-an385 with UNALIGN_TRP=1)",
+    "scb_ccr_unalign_trp_enabled": true,
+    "pointer_bits": 32,
+    "arm32_8kb_ledger": {
+      "ctx_header": 416,
+      "p1_io_page_cache": 2800,
+      "p2_table_micro_cache": 1760,
+      "p3_parse_subr_stack": 1200,
+      "p4_scanline_raster": 2016,
+      "raster_crossing_cap": 312,
+      "unused_slack": 0
+    },
+    "hardware_msp_stack_peak_bytes": {
+      "ttf_init_bytes": 500,
+      "ttf_composite_2x2_render_24px_bytes": 1208,
+      "cjk_cff_init_bytes": 732,
+      "cjk_cff_render_48stroke_24px_bytes": 1228
+    },
+    "bit_exact_4kb_vs_8kb": true,
+    "cjk_cff_ink_pixels": 1759,
+    "cjk_cff_fnv1a_hash": "0x4AAA9BCD"
+  },
+  "qemu_2kb_ttf_xip_execution": {
+    "arch": "ARMv6-M Cortex-M0+ Thumb-1 machine code (QEMU mps2-an385 with UNALIGN_TRP=1)",
+    "scb_ccr_unalign_trp_enabled": true,
+    "pointer_bits": 32,
+    "arm32_8kb_ledger": {
+      "ctx_header": 288,
+      "p1_io_page_cache": 0,
+      "p2_table_micro_cache": 1536,
+      "p3_parse_subr_stack": 656,
+      "p4_scanline_raster": 5712,
+      "raster_crossing_cap": 1236,
+      "unused_slack": 0
+    },
+    "hardware_msp_stack_peak_bytes": {
+      "ttf_init_bytes": 428,
+      "ttf_composite_2x2_render_24px_bytes": 1192,
+      "cjk_cff_init_bytes": 0,
+      "cjk_cff_render_48stroke_24px_bytes": 0
+    },
+    "bit_exact_4kb_vs_8kb": true,
+    "cjk_cff_ink_pixels": 0,
+    "cjk_cff_fnv1a_hash": "0x00000000"
+  }
+}
