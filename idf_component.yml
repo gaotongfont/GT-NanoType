@@ -1,4 +1,4 @@
-version: "0.2.0"
+version: "1.0.1"
 description: "GT-NanoType: Deterministic Zero-Malloc TTF & OTF/CFF (CID-keyed CJK) Vector Font Engine in 2KB-8KB Static RAM (SPI & XIP) with LVGL Drop-in Adapter"
 url: "https://github.com/gaotongfont/GT-NanoType"
 license: "Apache-2.0"

@@ -22,7 +22,7 @@ if(ESP_PLATFORM)
 endif()
 
 cmake_minimum_required(VERSION 3.13)
-project(gt_nanotype VERSION 0.2.0 LANGUAGES C)
+project(gt_nanotype VERSION 1.0.1 LANGUAGES C)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     set(GT_NANOTYPE_IS_TOPLEVEL ON)

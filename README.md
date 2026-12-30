@@ -1,11 +1,11 @@
-# GT-NanoType™ `v0.2.0`
+# GT-NanoType™ `v1.0.1`
 
 ### Deterministic Zero-Malloc, Zero-Float TTF & OTF/CFF Vector Font Engine in 2KB–8KB Static RAM
 
 [![CI](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml/badge.svg)](https://github.com/gaotongfont/GT-NanoType/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v0.2.0-blue.svg)](#whats-new-in-v020)
+[![Release](https://img.shields.io/badge/Release-v1.0.1-blue.svg)](#core-engineering-highlights)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-2ea44f.svg)](./LICENSE)
-[![Code Flash](https://img.shields.io/badge/ARM_Code_Flash-~11.9KB_(TTF_XIP)_%7C_~19.4KB_(Dual)-success.svg)](#arm-cortex-m-modular-rom-zero-malloc-audit--v020-performance)
+[![Code Flash](https://img.shields.io/badge/ARM_Code_Flash-11.85_KiB_(Minimal)_%7C_19.35_KiB_(Default)-success.svg)](#how-to-choose-your-configuration-arm-cortex-m-performance)
 [![Zero-Malloc](https://img.shields.io/badge/Determinism-0_malloc_%7C_0_float_%7C_0_.bss-critical.svg)](#why-gt-nanotype)
 [![Static Pool](https://img.shields.io/badge/Static_Workspace-2KB_(XIP)_%7C_3KB_%7C_4KB_%7C_8KB-007ec6.svg)](#exact-static-ram-partition-ledger-0-bytes-slack)
 [![TTF + OTF/CFF](https://img.shields.io/badge/Outlines-TTF_(glyf)_%2B_OTF_(CID_CFF)_%2B_XIP-8a2be2.svg)](#why-gt-nanotype)
@@ -20,12 +20,12 @@ Hand it a fixed static array—as small as **`2 KB` (`2,048 B`) for Pure-TTF XIP
 
 ---
 
-## What's New in `v0.2.0`
+## Core Engineering Highlights
 
-- **`P4 → P3` Single-Pass Compact 26.6 Contour Caching**: During outline decoding, `GT-NanoType` caches compact 26.6 fixed-point contour segments directly inside idle scanline workspace memory, eliminating multi-band Flash re-parsing. Under same-spec **ARM Cortex-M4 QEMU (`mps2-an386`, `arm-none-eabi-gcc -Os`)** bare-metal instruction-count benchmarks, this delivers a **`9×–11×` single-glyph speedup** over `v0.1.0`, outperforming dynamic-heap soft-float `lv_tiny_ttf` by **`2.1×–2.6×`** while cutting complex OTF CJK SPI Flash read counts by **`-91%`**.
-- **Zero 64-Bit Soft-Division (`__aeabi_ldivmod` / `__aeabi_uldivmod` == 0)**: Replaced inner-loop 64-bit divisions with overflow-safe fixed-point scaling, completely removing `libgcc` 64-bit software divider overhead on Cortex-M4.
-- **Native Zero-Cache XIP Direct Mode (`cfg.xip_base` / `-DGT_NANO_XIP_ONLY`) + O(1) MRU Page-Cache Fast-Path**: Memory-mapped internal/QSPI XIP Flash reads directly with **`0 B` page cache**, unlocking a **`2 KB` (`2,048 B`) Pure-TTF XIP** static workspace (`GT_NANO_WORKBUF_XIP_TINY_TTF`); SPI Flash mode gains an O(1) Most-Recently-Used page short-circuit ahead of associative LRU lookup.
-- **6-Profile Modular ROM Cropping**: Compile-time flags `-DGT_NANO_DISABLE_CFF`, `-DGT_NANO_DISABLE_GLYF`, and `-DGT_NANO_XIP_ONLY` (plus matching CMake options `GT_NANOTYPE_*`) trim ARM Cortex-M code Flash down to **`~11.9 KB`–`13.3 KiB` (Pure-TTF XIP)** while keeping `0 B` `.data`/`.bss` and bit-exact pixel parity across all workspace tiers.
+- **`2.4×–2.7×` Faster than `LVGL TinyTTF` @ `24px` (Up to `3.6×–4.8×` Across `16px–128px`) in `0 B` Heap**: Single-pass compact 26.6 contour caching (`P4 → P3`) decodes glyph outlines once inside idle workspace RAM instead of re-reading Flash across scanline bands. Under identical bare-metal **ARM Cortex-M4 (`64 MHz + 40 MHz SPI / XIP`, `arm-none-eabi-gcc -Os -mfloat-abi=soft`)** benchmarks, `GT-NanoType v1.0.1` renders `24px` TrueType Hanzi in **`5.31 ms` (4KB XIP) / `5.98 ms` (8KB SPI)** and CID-CFF `.otf` in **`3.28 ms` (4KB XIP) / `3.93 ms` (8KB SPI)**—beating `61.3 KB`-heap `LVGL TinyTTF` (`14.25 ms`) with **`0 B` dynamic heap**.
+- **Zero Dynamic Heap, Zero Float & Zero 64-Bit Soft-Division**: Strict `0` `malloc`/`free`, `0` floating-point instructions, `0 B` global `.data`/`.bss`, and `0` `libgcc` 64-bit software division calls (`__aeabi_ldivmod == 0` on Cortex-M4).
+- **Native Raw `.ttf` + CID-Keyed CFF `.otf` + `.ttc`**: Directly renders both TrueType quadratic curves and unmodified OpenType CID-CFF cubic Bézier CJK fonts (such as `SourceHanSansCN-Regular.otf`) that `lv_tiny_ttf` fails to load.
+- **All 6 Modular ROM Profiles Smaller than `LVGL TinyTTF` (`20.09 KiB`)**: Out-of-the-box full `.ttf + .otf` SPI+XIP links to **`19.35 KiB` (`19,812 B`)**, while optional compile-time trim macros (`-DGT_NANO_DISABLE_CFF`, `-DGT_NANO_DISABLE_GLYF`, `-DGT_NANO_XIP_ONLY`) scale down to **`11.85 KiB` (`12,138 B`) + `2 KB` static RAM**.
 
 ---
 
@@ -67,7 +67,7 @@ flowchart TD
         L_ROM --> L_IO --> L_HEAP --> L_OUT
     end
 
-    subgraph NANO ["2. GT-NanoType v0.2.0 (Open-Source Zero-Malloc Engine)"]
+    subgraph NANO ["2. GT-NanoType v1.0.1 (Open-Source Zero-Malloc Engine)"]
         N_ROM["Unmodified Raw .ttf + CID-Keyed .otf (SPI Flash or Zero-Cache XIP)"]
         N_CACHE["O(1) MRU + 20x128B SPI Page Cache (or 0B XIP Direct) + Micro-LUT"]
         N_POOL["Caller 2KB/3KB/4KB/8KB Static Pool (0 malloc, 0 float, 0 .bss)"]
@@ -76,10 +76,10 @@ flowchart TD
         N_ROM --> N_CACHE --> N_POOL --> N_RAST --> N_ABI
     end
 
-    subgraph V3 ["3. GT-AtomType (Commercial Flagship - ~10x Flash ROM Reduction)"]
-        V_ROM["Uncompressed Atomic .bin (GB2312 6,763 chars: 434,790 B / ~425 KB; GBK: ~1 MB)"]
-        V_COMP["Shared Original-Foundry Component Masters + 8-Byte Rigid Assembly"]
-        V_SRAM["Deterministic Few-KB Static SRAM (100% Zero-Malloc)"]
+    subgraph V3 ["3. GT-AtomType V3 (Commercial Flagship - ~10x Flash ROM Reduction)"]
+        V_ROM["Uncompressed F0 .bin (LV1: 386 KiB | GB2312: 510 KiB | GBK-Full: 1.20 MiB)"]
+        V_COMP["Shared Original-Foundry Component Masters + Rigid Assembly (0 Tail)"]
+        V_SRAM["Deterministic 2KB XIP / 3KB-8KB SPI Static SRAM (100% Zero-Malloc)"]
         V_GQV["GQV-Gated Fidelity (16px Crisp Stems to 256px Original-Curve Hooks)"]
         V_ROM --> V_COMP --> V_SRAM --> V_GQV --> N_ABI
     end
@@ -101,32 +101,66 @@ Every byte of your `work_buf` is deterministically sliced at `gt_nano_init()`—
 
 > *Bit-Exact Invariant*: Verified in CI across Windows MSVC and 32-bit ARM Cortex-M0+ QEMU (`SCB->CCR.UNALIGN_TRP = 1`): **`2 KB XIP == 3 KB SPI == 4 KB XIP/SPI == 8 KB SPI` produce 100% bit-exact pixel output** (`malloc` / `calloc` / `realloc` / `free` == `0`).
 
+### `16px` – `128px` Full-Range Runtime RAM Scaling Comparison
+
+In the raw `.ttf / .otf` engine arena, `FreeType 2` requires `~212–946 KB` of dynamic heap (`malloc`) and `LVGL TinyTTF` (`stb_truetype`) triggers `61.3–74.6 KB` of dynamic `malloc/free` sawtooth spikes on Cortex-M4 (with no native scanline streaming and no CFF `.otf` support). By contrast, **`GT-NanoType v1.0.1`** operates strictly inside a **constant `2 KB` (TTF XIP) / `3 KB` (TTF SPI) / `4 KB – 8 KB` static workspace with `0 B` dynamic heap**—holding a flat horizontal straight line across `16px` to `128px+`:
+
+![16px-128px Full-Range Rendering RAM Footprint Comparison](./docs/assets/benchmark_ram_by_size.png)
+
 ---
 
-## ARM Cortex-M Modular ROM, Zero-Malloc Audit & `v0.2.0` Performance
+## How to Choose Your Configuration & ARM Cortex-M Performance
 
 > **Measurement Methodology & Scope Disclosure**: Code Flash sizes, symbol audits, and hardware MSP call-stack peaks below are produced automatically by [`benchmarks/mcu_board_harness/qemu_cortex_m/run_arm_ci_audit.py`](./benchmarks/mcu_board_harness/qemu_cortex_m/run_arm_ci_audit.py) (`arm-none-eabi-gcc -Os -mthumb -mfloat-abi=soft -ffunction-sections -fdata-sections -Wl,--gc-sections`) and bare-metal QEMU (`mps2-an385` / `mps2-an386`). Emulated QEMU instruction counts reflect pure CPU algorithmic efficiency and are **not** substitutes for physical MCU board wall-clock timing (which also depends on Flash wait states, ART/I-Cache, SPI bus clock/quad mode, and DMA). Always validate physical board timing with [`benchmarks/mcu_board_harness/`](./benchmarks/mcu_board_harness/).
 
-### 1. 6-Profile Modular ARM Cortex-M4 / Cortex-M0+ Code Flash (`.text + .rodata`, `0 B` `.data/.bss`)
+### 1. How to Choose Your Configuration? (One Codebase, Zero-Config Default, 2 Optional Trim Macros)
 
-All 6 profiles pass strict `-Wall -Wextra -Werror`, **`0` heap symbols (`malloc/free/_sbrk == 0`)**, **`0` soft-float symbols (`__aeabi_f*/__aeabi_d* == 0`)**, **`0 B` `.data` / `0 B` `.bss`**, and **`0` 64-bit soft-division symbols (`__aeabi_ldivmod` / `__aeabi_uldivmod == 0`) on Cortex-M4**:
+You do **not** need to manage multiple firmware branches. `GT-NanoType v1.0.1` is a single C99 codebase that works out of the box with zero configuration macros, plus two optional compile-time switches when squeezing into ultra-tiny MCUs:
 
-| Modular Profile | Compile Macros / CMake Options | Cortex-M4 Linked Flash (`GCC 16.2 -Os`, incl. LVGL + `newlib-nano`) | Cortex-M0+ Linked Flash (`GCC 16.2 -Os`) | Reference Core Flash Range (`GCC 13 -Os` / no LVGL glue) | Min Static Workspace | `.data + .bss` |
-| :--- | :--- | ---: | ---: | :---: | :---: | ---: |
-| **Pure-TTF XIP** | `-DGT_NANO_DISABLE_CFF -DGT_NANO_XIP_ONLY` | **`13,588 B` (`13.27 KiB`)** | **`14,428 B` (`14.09 KiB`)** | `~11.9 KiB` | **`2,048 B` (`2 KB`)** | `0 B` |
-| **Pure-TTF SPI+XIP** | `-DGT_NANO_DISABLE_CFF` | **`14,740 B` (`14.39 KiB`)** | **`15,672 B` (`15.30 KiB`)** | `~12.9 KiB` | **`3,072 B` (`3 KB`)** | `0 B` |
-| **Pure-OTF XIP** | `-DGT_NANO_DISABLE_GLYF -DGT_NANO_XIP_ONLY` | **`16,652 B` (`16.26 KiB`)** | **`17,512 B` (`17.10 KiB`)** | `~14.8 KiB` | `4,096 B` (`4 KB`) | `0 B` |
-| **Pure-OTF SPI+XIP** | `-DGT_NANO_DISABLE_GLYF` | **`17,636 B` (`17.22 KiB`)** | **`18,588 B` (`18.15 KiB`)** | `~15.8 KiB` | `4,096 B` (`4 KB`) | `0 B` |
-| **Full TTF+OTF XIP** | `-DGT_NANO_XIP_ONLY` | **`20,084 B` (`19.61 KiB`)** | **`21,104 B` (`20.61 KiB`)** | `~18.2 KiB` | `4,096 B` (`4 KB`) | `0 B` |
-| **Full TTF+OTF SPI+XIP** | *(default)* | **`21,356 B` (`20.86 KiB`)** | **`22,552 B` (`22.02 KiB`)** | `~19.4 KiB` | `4,096 B` (`8 KB` rec.) | `0 B` |
+| Target Scenario | Compile Macro(s) / CMake Option | Supported Formats & Flash Bus | Cortex-M4 Linked ROM (`GNU ld .map` Engine + LVGL) | Recommended Static Workspace |
+| :--- | :--- | :--- | ---: | :--- |
+| **1. Default Out-of-the-Box (90% of Projects)** | **None (`0` macros)** | `.ttf` + `.otf` (CID-CFF) + `.ttc` over **SPI NOR & XIP** | **`19.35 KiB`** (`19,812 B`) | **`8 KB`** golden (`4 KB` min) |
+| **2. Pure `.ttf` Only (Strip CFF Parser)** | `-DGT_NANO_DISABLE_CFF` | `.ttf` over **SPI NOR & XIP** *(all profiles `< TinyTTF 20.09 KiB`)* | **`12.92 KiB`** (`13,234 B`) | **`3 KB` – `8 KB`** |
+| **3. Pure `.otf` Only (Strip `glyf` Parser)** | `-DGT_NANO_DISABLE_GLYF` | CID-CFF `.otf` over **SPI NOR & XIP** | **`15.75 KiB`** (`16,128 B`; XIP: `14.84 KiB`) | **`4 KB` – `8 KB`** |
+| **4. Internal Flash / QSPI XIP Direct Mode** | Add `-DGT_NANO_XIP_ONLY` *(or `cfg.xip_base`)* | Zero-page-cache memory-mapped XIP (`18.16 KiB` Dual XIP; **`11.85 KiB` Pure-TTF XIP**) | **`11.85 – 18.16 KiB`** (`12,138 – 18,598 B`) | **`2 KB`** (TTF XIP) / **`4 KB`** (Dual XIP) |
 
-- **Authentic 32-Bit ARM Bare-Metal Call-Stack Peak (`0xA5`-painted MSP in QEMU `mps2-an385` with `SCB->CCR.UNALIGN_TRP = 1`)**:
-  - `gt_nano_init()`: **`436 B`** (Pure-TTF XIP) / **`524 B`** (Full TTF) / **`780 B`** (CID-CFF CJK OTF)
-  - `gt_font_render_glyph_stream()` @ `24px`: **`1,184 B`–`1,200 B`** (`2×2` affine composite TTF) / **`1,236 B`** (48-stroke CID-CFF `龘` U+9F98 with Subrs)
-- **Same-Spec Cortex-M4 QEMU (`mps2-an386`, `arm-none-eabi-gcc -Os`) `v0.2.0` Algorithmic Speedup**:
-  - **`9×–11×` fewer CPU instructions per glyph** vs. `v0.1.0` thanks to `P4 → P3` single-pass compact contour caching, O(1) MRU page short-circuit, and zero inner-loop `__aeabi_ldivmod` 64-bit soft division.
-  - **`2.1×–2.6×` faster (lower instruction count)** than dynamic-heap soft-float `lv_tiny_ttf` under identical Cortex-M4 QEMU test harnesses, with **`0 B` heap** vs. `lv_tiny_ttf`'s dynamic heap spikes.
-  - **`-91%` SPI Flash read calls** on complex CJK OTF glyphs compared to uncached multi-pass outline parsing (e.g., 48-stroke `SourceHanSansCN` `龘` cold SPI reads drop to **`25` calls / `3,200 B`** in `8 KB` SPI mode, and **`0` calls / `0 B`** in XIP Direct mode).
+- **Zero-Allocation & Alignment Guarantees Across All Builds**: **`0` heap symbols (`malloc/free/_sbrk == 0`)**, **`0` soft-float symbols (`__aeabi_f*/__aeabi_d* == 0`)**, **`0 B` `.data` / `0 B` `.bss`**, and **`0` 64-bit soft-division calls (`__aeabi_ldivmod == 0`) on Cortex-M4**.
+- **Authentic 32-Bit ARM Bare-Metal Call-Stack Peak (`0xA5` MSP watermark in QEMU with `SCB->CCR.UNALIGN_TRP = 1`)**: `gt_nano_init()` **`436 B`–`780 B`**; `gt_font_render_glyph_stream()` @ `24px` **`1,080 B`–`1,236 B`**.
+
+<details>
+<summary><b>Appendix: Complete 6-Combination ARM Cortex-M4 / Cortex-M0+ GNU ld .map Byte Breakdown (Click to Expand)</b></summary>
+
+<br>
+
+| Build Combination | Compile Macros / CMake Options | Cortex-M4 Pure Kernel (`.text+.rodata`) | Cortex-M4 Kernel + LVGL Adapter (`GNU ld .map`) | Cortex-M4 Full QEMU Harness ELF (incl. `newlib-nano`) | Cortex-M0+ Full QEMU Harness ELF | Min Static Workspace | `.data + .bss` |
+| :--- | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
+| **Minimal: Pure-TTF XIP** | `-DGT_NANO_DISABLE_CFF -DGT_NANO_XIP_ONLY` | `11,636 B` (`11.36 KiB`) | **`12,138 B` (`11.85 KiB`)** | `13,588 B` (`13.27 KiB`) | `14,428 B` (`14.09 KiB`) | **`2,048 B` (`2 KB`)** | `0 B` |
+| **Pure-TTF SPI+XIP** | `-DGT_NANO_DISABLE_CFF` | `12,732 B` (`12.43 KiB`) | **`13,234 B` (`12.92 KiB`)** | `14,740 B` (`14.39 KiB`) | `15,672 B` (`15.30 KiB`) | **`3,072 B` (`3 KB`)** | `0 B` |
+| **Pure-OTF XIP** | `-DGT_NANO_DISABLE_GLYF -DGT_NANO_XIP_ONLY` | `14,696 B` (`14.35 KiB`) | **`15,198 B` (`14.84 KiB`)** | `16,652 B` (`16.26 KiB`) | `17,512 B` (`17.10 KiB`) | `4,096 B` (`4 KB`) | `0 B` |
+| **Pure-OTF SPI+XIP** | `-DGT_NANO_DISABLE_GLYF` | `15,626 B` (`15.26 KiB`) | **`16,128 B` (`15.75 KiB`)** | `17,636 B` (`17.22 KiB`) | `18,588 B` (`18.15 KiB`) | `4,096 B` (`4 KB`) | `0 B` |
+| **Full TTF+OTF XIP** | `-DGT_NANO_XIP_ONLY` | `18,096 B` (`17.67 KiB`) | **`18,598 B` (`18.16 KiB`)** | `20,084 B` (`19.61 KiB`) | `21,104 B` (`20.61 KiB`) | `4,096 B` (`4 KB`) | `0 B` |
+| **Default: Full TTF+OTF SPI+XIP** | *(default, `0` macros)* | `19,310 B` (`18.86 KiB`) | **`19,812 B` (`19.35 KiB`)** | `21,356 B` (`20.86 KiB`) | `22,552 B` (`22.02 KiB`) | `4,096 B` (`8 KB` rec.) | `0 B` |
+
+</details>
+
+### 2. Bare-Metal ARM Cortex-M4 (`64 MHz + 40 MHz SPI / XIP`) `24px` Single-Glyph Speed Breakdown
+
+Compiled under identical bare-metal flags (`arm-none-eabi-gcc 16.2.0 -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -Wl,--gc-sections`) and executed in `qemu-system-arm 11.2.0 (-M mps2-an386 -cpu cortex-m4 -icount shift=0)` on Warm-Stream common Hanzi (`高 / 智 / 通`, `8bpp` anti-aliased). End-to-end latency decomposes **MCU CPU Compute (`N_insn × 1.25 / 64 MHz`) + SPI Flash I/O (`io_calls × 2.0 µs + io_bytes × 8 / 40 MHz`)**:
+
+![ARM Cortex-M4 24px Single-Glyph Speed and SPI I/O Breakdown](./docs/assets/benchmark_speed_cm4.png)
+
+| Engine & Build Configuration | Font Asset | Dynamic Heap Peak | `24px` Thumb-2 Instructions | `24px` Warm SPI Reads (`128 B` Page) | End-to-End `24px` Latency (`CPU + SPI`) | Speedup vs. `LVGL TinyTTF` (`24px` / `16–128px`) |
+| :--- | :---: | ---: | ---: | ---: | ---: | :--- |
+| `LVGL TinyTTF` (`stb_truetype v1.28`, soft-fp + `2 KB` cache) | Raw `.ttf` *(Rejects `.otf`)* | **`61.3 KB` (`74.6 KB` max)** | `720,053` | `6.67` (`853 B`) | `14.06 + 0.18 = 14.25 ms` | **`1.00×` baseline** *(heavy `malloc` churn)* |
+| **`GT-NanoType v1.0.1` (Pure-TTF, `8 KB` SPI)** | Raw `.ttf` (SPI) | **`0 B`** | **`296,987`** | `6.67` (`853 B`) | **`5.80 + 0.18 = 5.98 ms`** | **`2.38×` (`~2.4×`)** @ `24px` (`2.32×–3.57×`) |
+| **`GT-NanoType v1.0.1` (Pure-TTF, `4 KB` XIP)** | Raw `.ttf` (XIP) | **`0 B`** | **`271,840`** | **`0` (`0 B`)** | **`5.31 + 0.00 = 5.31 ms`** | **`2.68×` (`~2.7×`)** @ `24px` (`2.55×–3.67×`) |
+| **`GT-NanoType v1.0.1` (Pure-TTF Minimal, `2 KB` XIP)** | Raw `.ttf` (XIP) | **`0 B`** | **`332,053`** | **`0` (`0 B`)** | **`6.49 + 0.00 = 6.49 ms`** | **`2.20×` faster** @ `24px` (`2 KB` static floor) |
+| **`GT-NanoType v1.0.1` (Default Dual, `8 KB` SPI)** | Raw CID-CFF `.otf` | **`0 B`** | **`184,533`** | `11.67` (`1,493 B`) | **`3.60 + 0.32 = 3.93 ms`** | **`3.63×` faster** @ `24px` (`3.45×–4.78×`, native `.otf`) |
+| **`GT-NanoType v1.0.1` (Dual XIP, `4 KB` XIP)** | Raw CID-CFF `.otf` | **`0 B`** | **`167,947`** | **`0` (`0 B`)** | **`3.28 + 0.00 = 3.28 ms`** | **`4.34×` faster** @ `24px` (zero-cache `.otf` XIP) |
+| *Shared-`gt_font_hal.h` Ref*: **`GT-AtomType V3` (`8 KB` SPI)** | `1.20 MiB` GBK `F0 .bin` | **`0 B`** | `223,427` | `11.67` (`1,493 B`) | **`4.36 + 0.32 = 4.69 ms`** | `3.04×` faster · **`~10×` smaller external Flash** |
+| *Shared-`gt_font_hal.h` Ref*: **`GT-AtomType V3` (`4/8 KB` XIP)** | `1.20 MiB` GBK `F0 .bin` | **`0 B`** | `206,093` | `0` (`0 B`) | **`4.03 + 0.00 = 4.03 ms`** | `3.54×` faster · low-Flash commercial sibling |
+
+> *QEMU Instruction Simulation & Analytical SPI Model Scope Note*: `N_insn` and `128 B` SPI Flash transactions are exact bare-metal instruction-level measurements; projected millisecond figures follow `T_total = N_insn × 1.25 / 64 MHz + io_calls × 2.0 µs + io_bytes × 8 / 40 MHz` (XIP physical board timing also depends on internal/QSPI cache wait states) and do **not** replace physical board DWT/oscilloscope measurements.
 
 ---
 
@@ -164,7 +198,7 @@ Measured at `24px` `8bpp` in the `8,192 B` golden workspace (`20 × 128 B` assoc
 | **`arial.ttf`** (`1.00 MB` TTF) | `62` (`7,936 B`) | **`5` (`640 B`)** | **`0` (`0 B`)** | **`0` (`0 B`)** | **`12` (`1,536 B`)** | **`96.19%`** |
 | **`SourceHanSansCN` / `simhei` (XIP Direct Mode)** | **`0` (`0 B`)** | **`0` (`0 B`)** | **`0` (`0 B`)** | **`0` (`0 B`)** | **`0` (`0 B`)** | **Zero-Cache XIP (`0 B` page RAM)** |
 
-> *Engineering Insight*: In `v0.2.0`, `P4 → P3` single-pass compact contour caching removes redundant multi-band Flash page re-reads (so `SourceHanSansCN` 48-stroke `龘` cold SPI reads drop further to **`25` calls / `3,200 B`**, `-91%` vs. uncached multi-pass parsing; total cache accesses shrink dramatically because outlines are parsed once into RAM). When your font resides in memory-mapped internal or QSPI XIP Flash, simply set `cfg.xip_base = font_ptr` (and optionally `-DGT_NANO_XIP_ONLY`) to bypass the `20 × 128 B` page cache completely (`0 B` page-cache RAM, unlocking **`2 KB`** Pure-TTF XIP). On extreme multi-MB CFF files over slow SPI Flash, **`GT-AtomType`** eliminates random seek latency altogether via compact localized shared component addressing.
+> *Engineering Insight*: `P4 → P3` single-pass compact contour caching eliminates redundant multi-band Flash page re-reads (holding 48-stroke `SourceHanSansCN` `龘` cold SPI reads down to just **`25` calls / `3,200 B`** because outlines are parsed once into RAM). When your font resides in memory-mapped internal or QSPI XIP Flash, simply set `cfg.xip_base = font_ptr` (and optionally `-DGT_NANO_XIP_ONLY`) to bypass the `20 × 128 B` page cache completely (`0 B` page-cache RAM, unlocking **`2 KB`** Pure-TTF XIP). When hardware Flash BOM cannot accommodate multi-MB raw OpenType files, Genitop's complementary sibling **`GT-AtomType`** shrinks full CJK storage by `~10×` behind the exact same `gt_font_face_t` HAL.
 
 ---
 
@@ -255,7 +289,12 @@ GT-NanoType/
 ├── adapters/lvgl/
 │   ├── lv_gt_nanotype.h                  # Zero-malloc LVGL v8/v9 lv_font_t drop-in adapter
 │   └── lv_gt_nanotype.c
-├── benchmarks/mcu_board_harness/         # Stack 0xA5 watermark, SPI I/O vs CPU split timer & lv_tiny_ttf A/B bench
+├── benchmarks/
+│   ├── plot_benchmarks.py                # Reproducible 220-DPI benchmark chart generator (docs/assets/)
+│   └── mcu_board_harness/                # Stack 0xA5 watermark, SPI I/O vs CPU split timer & lv_tiny_ttf A/B bench
+├── docs/
+│   ├── assets/                           # RAM scaling, Cortex-M4 glyph speed & Flash/ROM BOM comparison charts
+│   └── images/                           # Multi-size FreeType parity & composite/Gamma visual atlases
 ├── examples/dual_engine_switch_poc/      # 1-line switch POC: GT-NanoType -> GT-AtomType (0 UI code change)
 ├── tests/                                # MSVC /W4 /WX zero-heap .obj auditor, C99 tests & FreeType parity script
 ├── CMakeLists.txt                        # CMake (STM32 / Zephyr / Desktop) + ESP-IDF component auto-detect
@@ -276,12 +315,15 @@ GT-NanoType/
 
 > **Engineering Measurement Disclosure**: In strict compliance with embedded engineering transparency, we never publish synthetic single-glyph timing claims divorced from bus/clock reality or exaggerated memory-free slogans. Actual glyph rasterization frame times and total firmware `.bss`/`.text`/stack consumption depend on clock speed, SPI bus width/frequency, compiler flags, and glyph density—**always subject to target Cortex-M / RISC-V `.map` link reports and on-device benchmarks** (see [`BOARD_VALIDATION_GUIDE.md`](./benchmarks/mcu_board_harness/BOARD_VALIDATION_GUIDE.md)). All ROM sizes below explicitly state character set coverage and **uncompressed** byte counts.
 
-| Dimension | `FreeType` (Heavyweight Reference) | `lv_tiny_ttf` / `stb_truetype` (Legacy MCU Status Quo) | **`GT-NanoType`** (Genitop Open-Source Engine) | **`GT-AtomType`** *(Commercial Flagship)* |
+![ARM Cortex-M4 Modular Code ROM Tiers and Dual-Engine Ecosystem](./docs/assets/benchmark_rom_flash_matrix.png)
+
+| Dimension | `FreeType 2` (Heavyweight MPU Reference) | `lv_tiny_ttf` / `stb_truetype` (Legacy MCU Status Quo) | **`GT-NanoType v1.0.1`** (Genitop Open-Source Engine) | **`GT-AtomType V3`** *(Complementary Shared-HAL Commercial Sibling)* |
 | :--- | :--- | :--- | :--- | :--- |
-| **Core Role** | Full desktop / Linux / Android MPU typography stack | Quick MCU prototype library (primary replacement target) | **Permissive open-source zero-malloc embedded TTF/OTF vector engine** | **Commercial atomic-component vector font solution for ~10× Flash BOM reduction** |
-| **Font Asset Format & Uncompressed ROM / Flash Size** | Raw TTF/OTF:<br>• GB2312: `4–6 MB`<br>• GBK: `8–15 MB+` | Raw TTF/OTF (cannot shrink):<br>• GB2312: `4–6 MB`<br>• GBK: `8–15 MB+` | Direct raw TTF/OTF (or user-subsetted):<br>• GB2312: `4–6 MB`<br>• GBK: `8–15 MB+` | **Atom-reconstructed dedicated `.bin` (~10× smaller than raw TTF)**:<br>• **GB2312 full set (6,763 Hanzi) zero-tail uncompressed real `.bin`: `434,790 B` (`~425 KB`)**<br>• **GBK full set (21,000+ Hanzi) uncompressed: `~1 MB` class** *(hand-crafted V1 baseline `947,537 B` ~ `1.2 MB`; V3 evolving at parity)* |
-| **External NOR Flash & Hardware BOM Impact** | Requires eMMC / NAND / `16 MB+` NOR + DRAM | Forces **`16 MB` external SPI NOR Flash** for full CJK | Ideal when Flash budget fits raw/subsetted TTF/OTF (e.g., Latin or small CJK subsets) | **Cuts external `16 MB` NOR down to `2 MB / 4 MB` (or fits inside MCU internal Flash)**—saving significant per-unit hardware BOM cost at scale |
-| **Runtime SRAM & Allocation Model** | `80–200 KB+` dynamic heap; heavy `malloc/free` | `25–50 KB` dynamic heap spikes; frequent `malloc/free` fragmentation risk | **`2 KB` (Pure-TTF XIP) / `3 KB` (Pure-TTF SPI) / `4 KB` (Dual Min) / `8 KB` (Golden)**<br>**0 malloc, 0 float, 0 `.bss`** *(total firmware RAM subject to target `.map`)* | **Deterministic few-KB static SRAM, 100% Zero-Malloc** *(exact footprint subject to target Cortex-M / RISC-V `.map` & on-device benchmarks)* |
+| **Core Role** | Full desktop / Linux / Android MPU typography stack | Quick MCU prototype library (primary replacement target) | **Permissive open-source zero-malloc embedded raw TTF/OTF engine** | **Shared-HAL commercial sibling for `< 512 KB – 2 MB` tight full-CJK Flash BOM** |
+| **MCU Internal Code ROM (`Cortex-M4 -Os`)** | `~180–324 KiB` | `20.09 KiB` (`20,577 B`) + pulls in `newlib malloc` & `29` soft-float helpers | **All 6 profiles `< 20.09 KiB`**: Pure-TTF `11.85–12.92 KiB` / Pure-OTF `14.84–15.75 KiB` / Full Dual `18.16–19.35 KiB` (`0 B` `.data/.bss`) | Compact zero-malloc C99 commercial engine sharing `gt_font_hal.h` (`0 B` `.data/.bss`) |
+| **Font Asset Format & Uncompressed ROM / Flash Size** | Raw TTF/OTF:<br>• GB2312: `4–6 MB`<br>• Full OTF/TTF: `8.36–11.70 MB+` | Raw TTF (cannot shrink, rejects CFF `.otf`):<br>• GB2312: `4–6 MB`<br>• Full TTF: `8–11.70 MB+` | Direct raw TTF/OTF (or user-subsetted):<br>• GB2312: `4–6 MB`<br>• Full OTF/TTF: `8.36–11.70 MB+` | **Uncompressed zero-tail `F0 .bin` (~10× smaller than raw TTF/OTF)**:<br>• **GB2312-LV1 (`4,532` chars): `~386 KiB` (`395,358 B`)**<br>• **GB2312-Full (`7,540` chars): `~510 KiB` (`522,054 B`)**<br>• **GBK-Full (`21,875` chars): `1.20 MiB` (`1,254,858 B`)** |
+| **External NOR Flash & Hardware BOM Impact** | Requires eMMC / NAND / `16 MB+` NOR + DRAM | Forces **`16 MB` external SPI NOR Flash** for full CJK | Ideal when Flash budget fits raw/subsetted TTF/OTF (e.g., Latin or small CJK subsets) | **Cuts external `16 MB` NOR down to `1–2 MB` (or fits inside `512 KB–1 MB` MCU internal Flash)**—saving significant per-unit BOM cost |
+| **Runtime SRAM & Allocation Model** | `~212–946 KB` dynamic heap; heavy `malloc/free` | `61.3–74.6 KB` dynamic heap spikes on M4; fragmentation risk | **`2 KB` (Pure-TTF XIP) / `3 KB` (Pure-TTF SPI) / `4 KB` (Dual Min) / `8 KB` (Golden)**<br>**0 malloc, 0 float, 0 `.bss`** | **`2 KB` (XIP) / `3 KB–8 KB` (SPI) static workspace**<br>**0 malloc, 0 float, 0 `.bss`** |
 | **Outline Curves & File Compatibility** | `.ttf` + `.otf` (at large code/RAM cost) | `.ttf` quadratic focus; **weak or broken support for CID-keyed CFF `.otf` (e.g., raw Source Han Sans)** | **Native `.ttf` (TrueType quadratic) + `.otf` (including unmodified CID-keyed CFF cubic CJK fonts)** | **100% reconstructed from licensed target commercial TTF/OTF outlines** via shared original-foundry component masters + `8B` rigid transforms |
 | **Slow SPI NOR Flash I/O Behavior** | Expects OS filesystem / big RAM caches | Scattered random reads across `cmap/loca/glyf/hmtx`; scroll stutter on slow SPI | Streaming scanline rasterizer + **`20×128B` SPI Flash page cache & lookup micro-LUT** | **Compact localized shared-component addressing + `8B` rigid assembly** eliminates multi-table random seek thrashing *(FPS subject to on-device test)* |
 | **Visual Fidelity (`16px` – `256px`)** | Mature bytecode/auto-hinting & AA | Small CJK sizes often blur or clump without CJK tuning | Non-Zero Winding grayscale AA + **lightweight CJK small-size clarity LUT** | **`256px` original-foundry curve/hook fidelity + `16px / 48px` balanced crisp stems** (verified by Genitop GQV two-tier visual gate) |
@@ -307,9 +349,10 @@ Even though `GT-NanoType` shrinks runtime workspace RAM to `8 KB`, an unmodified
 ### Atomic Component Reconstruction: ~10× Uncompressed ROM Reduction
 
 **`GT-AtomType`** solves the Flash wall at the geometric structure layer rather than with generic byte compression:
-- **100% Target-Foundry Outline Fidelity**: Reconstructs glyphs directly from licensed original commercial TTF/OTF contours into **shared original-foundry component masters** assembled via **`8-byte` rigid placement transforms**—zero residual tail patches, preserving asymmetric hooks, smooth `256px` curves, and crisp `16px` stem balance under Genitop's two-tier GQV visual quality gate.
-- **GB2312 Full Set (6,763 Hanzi)**: **`434,790 B` (`~425 KB`)** zero-tail **uncompressed** real `.bin` *(vs. `4–6 MB` raw TTF/OTF — ~10× smaller)*.
-- **GBK Full Set (21,000+ Hanzi)**: **`~1 MB` class uncompressed** *(hand-crafted V1 baseline `947,537 B` ~ `1.2 MB`, V3 evolving at parity; vs. `10–15 MB` raw TTF/OTF — ~10× smaller)*.
+- **100% Target-Foundry Outline Fidelity**: Reconstructs glyphs directly from licensed original commercial TTF/OTF contours into **shared original-foundry component masters** assembled via compact rigid placement transforms—zero residual tail patches, preserving asymmetric hooks, smooth `256px` curves, and crisp `16px` stem balance under Genitop's two-tier GQV visual quality gate.
+- **GB2312-LV1 Practical Tier (`4,532` chars: 3,755 LV1 Hanzi + 682 symbols + 95 ASCII)**: **`~386 KiB` (`395,358 B`)** zero-tail **uncompressed** `F0 .bin` *(fits directly inside `512 KB–1 MB` MCU internal Flash with zero external NOR!)*.
+- **GB2312 Full Commercial Set (`7,540` chars: 6,763 Hanzi + 682 symbols + 95 ASCII)**: **`~510 KiB` (`522,054 B`)** zero-tail **uncompressed** `F0 .bin` *(pure 6,763-Hanzi subset: `~425–427 KiB`; ~10× smaller than `4–6 MB` raw TTF/OTF)*.
+- **GBK Full Commercial Set (`21,875` chars: 20,911 GBK Hanzi + 869 symbols + 95 ASCII)**: **`1.20 MiB` (`1,254,858 B` / `1.25 MB`)** zero-tail **uncompressed** `F0 .bin` *(~9.4×–10× smaller than `8.36–11.70 MB+` raw OTF/TTF; cuts `16 MB` external NOR down to `2 MB`)*.
 
 ### Swap 1 Driver Init Line — Rewrite `0` Lines of UI Code
 
